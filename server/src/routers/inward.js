@@ -1,6 +1,5 @@
 import { Hono } from 'hono';
 import { toCamelCase } from '../utils/caseConverter.js';
-import { sendAssignmentNotification } from '../services/notification.js';
 import { sendTeamPushNotifications } from '../services/webPush.js';
 import { notify, notifyMany, teamLink, adminEmail } from '../services/inAppNotify.js';
 import { ALL_TEAM, TEAM_MATCH_SQL, teamsFor, teamLabel } from '../utils/teams.js';
@@ -376,19 +375,10 @@ inwardRouter.put('/:id/assign', async (c) => {
             }] : []),
         ]);
 
-        // Send email + push notifications (non-blocking)
+        // Push notifications (non-blocking). Assignment emails are intentionally
+        // not sent — teams are notified in-app and by push only.
         c.executionCtx.waitUntil((async () => {
             await Promise.allSettled([
-                sendAssignmentNotification({
-                    inwardNo: finalInwardNo,
-                    subject: existing.subject,
-                    particularsFromWhom: existing.particulars_from_whom,
-                    assignedTeam,
-                    assignedToEmail,
-                    assignmentInstructions,
-                    dueDate
-                }, c.env).catch(err => console.error('Email notification failed:', err)),
-
                 ...teamsFor(assignedTeam).map(team =>
                     sendTeamPushNotifications(c.env, c.env.DB, team, {
                         title: `New Assignment — ${team} Team`,

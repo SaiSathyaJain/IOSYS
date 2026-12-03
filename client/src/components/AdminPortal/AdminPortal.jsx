@@ -605,26 +605,7 @@ function AdminPortal() {
     const handleReassign = async (e) => {
         e.preventDefault();
         try {
-            const response = await inwardAPI.assign(selectedEntry.id, reassignData);
-            console.log('Reassign Response:', response.data);
-
-            let message = `Entry reassigned to ${reassignData.assignedTeam} team!`;
-
-            if (response.data.emailStatus) {
-                if (response.data.emailStatus === 'sent') {
-                    message += ` Email sent to ${reassignData.assignedToEmail}`;
-                } else if (response.data.emailStatus === 'skipped') {
-                    console.warn('Email skipped');
-                } else if (response.data.emailStatus.startsWith('failed')) {
-                    message += `\n\nWarning: Email failed - ${response.data.emailStatus}`;
-                    console.error('Email failed:', response.data.emailStatus);
-                }
-            } else if (response.data.message) {
-                // Fallback for current message or if emailStatus wasn't provided
-                if (response.data.emailStatus !== 'sent' && !response.data.emailStatus && response.data.message.includes('Notification sent')) {
-                    // if it wasn't sent, do nothing more here to avoid confusion because backend sets custom message
-                }
-            }
+            await inwardAPI.assign(selectedEntry.id, reassignData);
 
             setAssignSuccess({
                 inwardNo: selectedEntry.inwardNo,
@@ -1864,12 +1845,6 @@ function AdminPortal() {
                                     <label>Assigned To</label>
                                     <span className="badge badge-team">{assignSuccess.team}</span>
                                 </div>
-                                {assignSuccess.email && (
-                                    <div className="detail-item">
-                                        <label>Email Notified</label>
-                                        <span>{assignSuccess.email}</span>
-                                    </div>
-                                )}
                             </div>
                         </div>
                         <div className="modal-footer">
