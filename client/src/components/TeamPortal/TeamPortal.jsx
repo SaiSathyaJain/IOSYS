@@ -25,7 +25,6 @@ const LEGACY_TEAM_SLUGS = { 'ppas': 'upas', 'upas-ppas': 'upas' };
 const TEAM_LEADS = {
     UPAS: [
         { name: 'Sri Vemula Ajay Kumar', email: 'vemulaajaykumar@sssihl.edu.in' },
-        { name: 'Sai Sathya Jain (Testing)', email: 'saisathyajain@sssihl.edu.in' }, // test account
     ],
     DPAS: [
         { name: 'Sri P Chandra Sekhar', email: 'pchandrasekhar@sssihl.edu.in' },
