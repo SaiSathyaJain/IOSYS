@@ -18,6 +18,8 @@ export const inwardAPI = {
     assign: (id, data) => api.put(`/inward/${id}/assign`, data),
     updateStatus: (id, status, fileReference, actor) => api.put(`/inward/${id}/status`, { assignmentStatus: status, ...(fileReference ? { fileReference } : {}), ...(actor ? { actor } : {}) }),
     updateRemarks: (id, remarks, actor) => api.put(`/inward/${id}/remarks`, { remarks, ...(actor ? { actor } : {}) }),
+    // credential = team lead's Google ID token; the server verifies it
+    markReceived: (id, credential, received = true) => api.put(`/inward/${id}/received`, { credential, received }),
     delete: (id) => api.delete(`/inward/${id}`)
 };
 

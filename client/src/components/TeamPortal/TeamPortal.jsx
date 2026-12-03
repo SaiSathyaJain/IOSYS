@@ -1,12 +1,14 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
+import { GoogleLogin, googleLogout } from '@react-oauth/google';
 import { outwardAPI, inwardAPI, dashboardAPI } from '../../services/api';
 import {
     Clock, CheckCircle2, ArrowRight, Calendar, Plus, X,
     ClipboardList, Check, FileText, Search, RefreshCw, Eye,
     ArrowUpFromLine, ArrowLeft, Loader2, AlertTriangle, Link2, Lock,
-    Sun, Moon, LayoutDashboard, Send, History, User, Download, Pencil
+    Sun, Moon, LayoutDashboard, Send, History, User, Download, Pencil,
+    ShieldCheck, LogOut
 } from 'lucide-react';
 import ChatBot from '../ChatBot/ChatBot';
 import NotificationBell from '../NotificationBell/NotificationBell';
@@ -16,6 +18,36 @@ import './TeamPortal.css';
 const TEAM_MAP = { 'upas': 'UPAS', 'dpas': 'DPAS' };
 // PPAS and UPAS/PPAS were merged into UPAS — keep old bookmarks working
 const LEGACY_TEAM_SLUGS = { 'ppas': 'upas', 'upas-ppas': 'upas' };
+
+// Only these people can confirm their team received an entry's printout.
+// Keep in sync with TEAM_LEADS in server/src/utils/teams.js (the server enforces it).
+// The first lead of each team is the one named in the sign-in prompt.
+const TEAM_LEADS = {
+    UPAS: [
+        { name: 'Sri Vemula Ajay Kumar', email: 'vemulaajaykumar@sssihl.edu.in' },
+        { name: 'Sai Sathya Jain (Testing)', email: 'saisathyajain@sssihl.edu.in' }, // test account
+    ],
+    DPAS: [
+        { name: 'Sri P Chandra Sekhar', email: 'pchandrasekhar@sssihl.edu.in' },
+    ],
+};
+const LEAD_STORAGE_KEY = 'teamLead';
+
+// Payload of a Google ID token (JWT, base64url-encoded)
+function decodeJwtPayload(token) {
+    const part = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = part + '='.repeat((4 - part.length % 4) % 4);
+    const bytes = Uint8Array.from(atob(padded), ch => ch.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+function loadStoredLead() {
+    try { return JSON.parse(localStorage.getItem(LEAD_STORAGE_KEY)) || null; } catch { return null; }
+}
+
+const formatReceiptTime = (iso) => iso
+    ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+    : '';
 
 function TeamPortal() {
     const { teamSlug } = useParams();
@@ -80,10 +112,93 @@ function TeamPortal() {
         ackRec: '', crossNo: '', receiptNo: '', remarks: ''
     });
 
+    // Team lead sign-in (Google). Holds { email, name, credential, exp }; the
+    // credential is a Google ID token, valid for about an hour.
+    const [teamLead, setTeamLead] = useState(loadStoredLead);
+    const [showLeadSignIn, setShowLeadSignIn] = useState(false);
+    const [receiptBusyId, setReceiptBusyId] = useState(null);
+    const portalLeads = TEAM_LEADS[selectedTeam] || [];
+    const portalLead = portalLeads[0] || null; // named in the sign-in prompt
+    const isLeadSignedIn = !!(teamLead
+        && portalLeads.some(l => l.email === teamLead.email)
+        && teamLead.exp * 1000 > Date.now());
+
+    const signOutLead = () => {
+        setTeamLead(null);
+        try { localStorage.removeItem(LEAD_STORAGE_KEY); } catch { /* ignore */ }
+        googleLogout();
+    };
+
+    const handleLeadSignIn = (credentialResponse) => {
+        try {
+            const payload = decodeJwtPayload(credentialResponse.credential);
+            const email = String(payload.email || '').toLowerCase();
+            const match = portalLeads.find(l => l.email === email);
+            if (!match) {
+                showToast(`${payload.email} is not the ${selectedTeam} team lead. Only ${portalLead?.name || 'the team lead'} can sign in here.`, 'error');
+                googleLogout();
+                return;
+            }
+            const lead = { email, name: match.name, credential: credentialResponse.credential, exp: payload.exp };
+            setTeamLead(lead);
+            try { localStorage.setItem(LEAD_STORAGE_KEY, JSON.stringify(lead)); } catch { /* ignore */ }
+            setShowLeadSignIn(false);
+            showToast(`Signed in as ${match.name}`, 'success');
+        } catch {
+            showToast('Sign-in failed. Please try again.', 'error');
+        }
+    };
+
+    const replaceInwardEntry = (updated) => {
+        const swap = list => list.map(e => (e.id === updated.id ? updated : e));
+        setPendingInward(swap);
+        setCompletedInward(swap);
+        setSelectedInwardEntry(prev => (prev && prev.id === updated.id ? updated : prev));
+    };
+
+    const handleReceipt = async (entry, received) => {
+        if (!isLeadSignedIn) { setShowLeadSignIn(true); return; }
+        if (!received && !window.confirm(`Undo the receipt for ${entry.inwardNo}? It will show as not received again.`)) return;
+        setReceiptBusyId(entry.id);
+        try {
+            const res = await inwardAPI.markReceived(entry.id, teamLead.credential, received);
+            replaceInwardEntry(res.data.entry);
+            showToast(received ? `${entry.inwardNo} marked as received` : `Receipt undone for ${entry.inwardNo}`, 'success');
+        } catch (error) {
+            const data = error.response?.data;
+            if (data?.code === 'SIGNIN_REQUIRED') {
+                signOutLead();
+                setShowLeadSignIn(true);
+            }
+            showToast(data?.message || 'Could not update receipt: ' + error.message, 'error');
+        } finally {
+            setReceiptBusyId(null);
+        }
+    };
+
+    // Received / Not received chip shown on every assigned entry
+    const renderReceiptChip = (entry) => entry.leadReceivedAt
+        ? <span className="tp-receipt-chip received" title={`Printout received by ${entry.leadReceivedName} on ${formatReceiptTime(entry.leadReceivedAt)}`}><Check size={10}/> RECEIVED</span>
+        : <span className="tp-receipt-chip" title="The team lead has not yet confirmed receiving the printout">NOT RECEIVED</span>;
+
+    // Tick button, only for the signed-in lead of this portal
+    const renderReceiptAction = (entry) => {
+        if (!isLeadSignedIn) return null;
+        const busy = receiptBusyId === entry.id;
+        if (!entry.leadReceivedAt) {
+            return <button className="tp-ac-btn received" disabled={busy} onClick={() => handleReceipt(entry, true)}>{busy ? 'SAVING…' : '✓ MARK RECEIVED'}</button>;
+        }
+        if (entry.leadReceivedBy === teamLead.email) {
+            return <button className="tp-ac-btn undo" disabled={busy} onClick={() => handleReceipt(entry, false)}>{busy ? 'SAVING…' : 'UNDO RECEIVED'}</button>;
+        }
+        return null;
+    };
+
     // Close topmost open modal on Escape
     useEffect(() => {
         const onEsc = (e) => {
             if (e.key !== 'Escape') return;
+            if (showLeadSignIn)   { setShowLeadSignIn(false); return; }
             if (completeModal)    { setCompleteModal(null); return; }
             if (remarksModal)     { setRemarksModal(null); return; }
             if (showInwardModal)  { setShowInwardModal(false); return; }
@@ -92,7 +207,7 @@ function TeamPortal() {
         };
         document.addEventListener('keydown', onEsc);
         return () => document.removeEventListener('keydown', onEsc);
-    }, [completeModal, remarksModal, showInwardModal, showDetailsModal, showForm]);
+    }, [showLeadSignIn, completeModal, remarksModal, showInwardModal, showDetailsModal, showForm]);
 
     useEffect(() => {
         localStorage.setItem('theme', isDarkMode ? 'dark' : 'light');
@@ -544,6 +659,16 @@ function TeamPortal() {
                         <span className="tp-main-date">{formatHeaderDate()}</span>
                     </div>
                     <div className="tp-main-header-right">
+                        {isLeadSignedIn ? (
+                            <span className="tp-lead-pill" title={`Signed in as ${teamLead.email}`}>
+                                <ShieldCheck size={14} /> {teamLead.name}
+                                <button className="tp-lead-signout" onClick={signOutLead} title="Sign out team lead"><LogOut size={13} /></button>
+                            </span>
+                        ) : portalLead && (
+                            <button className="tp-export-btn" onClick={() => setShowLeadSignIn(true)} title="Team lead sign-in to confirm printouts received">
+                                <ShieldCheck size={14} /> Team Lead Sign-in
+                            </button>
+                        )}
                         <button className="tp-export-btn"><Download size={14} /> Export</button>
                         {!pushEnabled && 'Notification' in window && Notification.permission !== 'denied' && (
                             <button className="tp-export-btn" onClick={registerPush} title="Enable push notifications" style={{ gap: '0.35rem' }}>
@@ -609,6 +734,7 @@ function TeamPortal() {
                                                 <div className="tp-ac-badges">
                                                     <span className="tp-inward-no">{entry.inwardNo}</span>
                                                     <span className="tp-team-chip">{entry.assignedTeam}</span>
+                                                    {renderReceiptChip(entry)}
                                                 </div>
                                                 <span className="tp-status-chip" style={{background:'#d1fae5',color:'#065f46'}}>COMPLETED</span>
                                             </div>
@@ -688,6 +814,7 @@ function TeamPortal() {
                                             <div className="tp-ac-badges">
                                                 <span className="tp-inward-no">{entry.inwardNo}</span>
                                                 <span className="tp-team-chip">{entry.assignedTeam}</span>
+                                                {renderReceiptChip(entry)}
                                                 {entry.dueDate && (
                                                     <span className={`tp-due-chip${isOverdue(entry.dueDate)?' overdue':isDueSoon(entry.dueDate)?' soon':''}`}>
                                                         {isOverdue(entry.dueDate) ? <AlertTriangle size={10}/> : <Calendar size={10}/>}
@@ -702,6 +829,7 @@ function TeamPortal() {
                                         <div className="tp-ac-actions">
                                             <button className="tp-ac-btn view" onClick={() => { setSelectedInwardEntry(entry); setShowInwardModal(true); }}>VIEW DETAILS</button>
                                             <button className="tp-ac-btn complete" onClick={() => handleMarkComplete(entry.id)}>MARK COMPLETE</button>
+                                            {renderReceiptAction(entry)}
                                             <button className="tp-ac-btn forward" onClick={() => handleProcess(entry)}>OUTWARD</button>
                                         </div>
                                     </motion.div>
@@ -886,6 +1014,7 @@ function TeamPortal() {
                                                 <div className="tp-ac-badges">
                                                     <span className="tp-inward-no">{entry.inwardNo}</span>
                                                     <span className="tp-team-chip">{entry.assignedTeam}</span>
+                                                    {renderReceiptChip(entry)}
                                                     {entry.dueDate && (
                                                         <span className={`tp-due-chip${isOverdue(entry.dueDate)?' overdue':isDueSoon(entry.dueDate)?' soon':''}`}>
                                                             {isOverdue(entry.dueDate) ? <AlertTriangle size={10}/> : <Calendar size={10}/>}
@@ -903,6 +1032,7 @@ function TeamPortal() {
                                             <div className="tp-ac-actions">
                                                 <button className="tp-ac-btn view" onClick={() => { setSelectedInwardEntry(entry); setShowInwardModal(true); }}>VIEW DETAILS</button>
                                                 <button className="tp-ac-btn complete" onClick={() => handleMarkComplete(entry.id)}>MARK COMPLETE</button>
+                                                {renderReceiptAction(entry)}
                                                 <button className="tp-ac-btn remarks" onClick={() => openRemarksModal(entry)}>REMARKS</button>
                                                 <button className="tp-ac-btn forward" onClick={() => handleProcess(entry)}>OUTWARD</button>
                                             </div>
@@ -1339,9 +1469,15 @@ function TeamPortal() {
                                 {selectedInwardEntry.fileReference && <div className="detail-item"><label>File Reference</label><span>{selectedInwardEntry.fileReference}</span></div>}
                                 {selectedInwardEntry.assignmentInstructions && <div className="detail-item full"><label>Instructions</label><span>{selectedInwardEntry.assignmentInstructions}</span></div>}
                                 {selectedInwardEntry.remarks && <div className="detail-item full"><label>Remarks</label><span>{selectedInwardEntry.remarks}</span></div>}
+                                <div className="detail-item full"><label>Printout Received</label><span>{selectedInwardEntry.leadReceivedAt
+                                    ? `Received by ${selectedInwardEntry.leadReceivedName} on ${formatReceiptTime(selectedInwardEntry.leadReceivedAt)}`
+                                    : 'Not yet confirmed by the team lead'}</span></div>
                             </div>
                         </div>
                         <div className="modal-footer">
+                            {isLeadSignedIn && !selectedInwardEntry.leadReceivedAt && (
+                                <button className="btn btn-secondary" disabled={receiptBusyId === selectedInwardEntry.id} onClick={() => handleReceipt(selectedInwardEntry, true)}><Check size={16}/> Mark Received</button>
+                            )}
                             <button className="btn btn-primary" onClick={() => { setShowInwardModal(false); handleProcess(selectedInwardEntry); }}><ArrowRight size={16}/> Forward</button>
                             <button className="btn btn-secondary" onClick={() => setShowInwardModal(false)}>Close</button>
                         </div>
@@ -1349,9 +1485,41 @@ function TeamPortal() {
                 </div>
             )}
 
+            {/* Team Lead Sign-in Modal */}
+            {showLeadSignIn && (
+                <div className="modal-overlay" onClick={() => setShowLeadSignIn(false)}>
+                    <div className="modal" style={{maxWidth: 440}} onClick={e => e.stopPropagation()}>
+                        <div className="modal-header">
+                            <h3><ShieldCheck size={20}/> Team Lead Sign-in</h3>
+                            <button className="btn-close" onClick={() => setShowLeadSignIn(false)}><X size={20}/></button>
+                        </div>
+                        <div className="modal-body">
+                            {portalLead ? (
+                                <>
+                                    <p className="tp-lead-signin-text">
+                                        Only the {selectedTeam} team lead, <strong>{portalLead.name}</strong>, can mark entries as received.
+                                        Sign in with <strong>{portalLead.email}</strong>.
+                                    </p>
+                                    <div className="tp-lead-signin-btn">
+                                        <GoogleLogin
+                                            onSuccess={handleLeadSignIn}
+                                            onError={() => showToast('Google sign-in failed. Please try again.', 'error')}
+                                            theme={isDarkMode ? 'filled_black' : 'outline'}
+                                            shape="pill"
+                                        />
+                                    </div>
+                                </>
+                            ) : (
+                                <p className="tp-lead-signin-text">This portal has no team lead configured.</p>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
+
             <ChatBot
                 storageKey="iosys_chat_team"
-                hidden={showForm || showDetailsModal || !!completeModal || !!remarksModal || showInwardModal}
+                hidden={showForm || showDetailsModal || !!completeModal || !!remarksModal || showInwardModal || showLeadSignIn}
                 onReply={handleChatReply}
                 onMarkComplete={handleChatMarkComplete}
                 onCloseCase={handleChatCloseCase}

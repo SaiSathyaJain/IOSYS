@@ -16,6 +16,9 @@ CREATE TABLE IF NOT EXISTS inward (
     due_date TEXT,
     completion_date TEXT,
     remarks TEXT,
+    lead_received_at TEXT,
+    lead_received_by TEXT,
+    lead_received_name TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
@@ -39,6 +42,9 @@ CREATE TABLE IF NOT EXISTS inward_deleted (
     due_date                TEXT,
     completion_date         TEXT,
     remarks                 TEXT,
+    lead_received_at        TEXT,
+    lead_received_by        TEXT,
+    lead_received_name      TEXT,
     created_at              TEXT,
     updated_at              TEXT,
     deleted_at              TEXT DEFAULT CURRENT_TIMESTAMP,

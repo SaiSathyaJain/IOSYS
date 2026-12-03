@@ -976,3 +976,37 @@
     background: rgba(245,158,11,0.12);
     color: #d97706;
 }
+
+/* ── Printout receipt (team lead confirms the team received the paper) ── */
+.tp-receipt-chip {
+    display: inline-flex; align-items: center; gap: 0.2rem;
+    font-size: 0.62rem; font-weight: 700; letter-spacing: 0.04em;
+    padding: 0.15rem 0.5rem; border-radius: 999px; white-space: nowrap;
+    background: rgba(245,158,11,0.12); color: #b45309;
+}
+.tp-receipt-chip.received { background: rgba(16,185,129,0.13); color: #047857; }
+.tp-app.dark .tp-receipt-chip { background: rgba(245,158,11,0.18); color: #fbbf24; }
+.tp-app.dark .tp-receipt-chip.received { background: rgba(16,185,129,0.2); color: #34d399; }
+
+.tp-ac-btn.received { color: #2563eb; }
+.tp-ac-btn.undo     { color: #8b949e; }
+.tp-app.dark .tp-ac-btn.received { color: #60a5fa; }
+.tp-ac-btn:disabled { opacity: 0.5; cursor: default; }
+
+.tp-lead-pill {
+    display: inline-flex; align-items: center; gap: 0.35rem;
+    padding: 0.32rem 0.45rem 0.32rem 0.75rem; border-radius: 999px;
+    font-size: 0.78rem; font-weight: 600;
+    background: rgba(16,185,129,0.12); color: #047857;
+}
+.tp-app.dark .tp-lead-pill { background: rgba(16,185,129,0.18); color: #34d399; }
+.tp-lead-signout {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 22px; height: 22px; border-radius: 50%;
+    border: none; background: transparent; color: inherit; cursor: pointer;
+}
+.tp-lead-signout:hover { background: rgba(0,0,0,0.08); }
+.tp-app.dark .tp-lead-signout:hover { background: rgba(255,255,255,0.1); }
+
+.tp-lead-signin-text { font-size: 0.875rem; line-height: 1.55; margin: 0 0 1rem; }
+.tp-lead-signin-btn { display: flex; justify-content: center; padding-bottom: 0.25rem; }

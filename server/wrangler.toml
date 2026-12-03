@@ -3,6 +3,11 @@ main = "src/worker.js"
 compatibility_date = "2024-02-03"
 account_id = "19c0d96e299540169a2b0b628c5084b0"
 
+# Public Google OAuth client ID (same as the frontend's VITE_GOOGLE_CLIENT_ID);
+# used to verify team lead sign-ins.
+[vars]
+GOOGLE_CLIENT_ID = "431473111917-6ei471c4mnkmtd3m59tngic9lr49mnh7.apps.googleusercontent.com"
+
 # D1 Database Binding
 [[d1_databases]]
 binding = "DB"

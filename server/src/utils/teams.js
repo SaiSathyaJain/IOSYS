@@ -19,6 +19,28 @@ export const teamsFor = (team) => (team === ALL_TEAM ? TEAMS : [team]);
 
 export const teamLabel = (team) => (team === ALL_TEAM ? ALL_TEAM : `${team} Team`);
 
+// Team leads — the only people who can confirm a team received an entry's
+// printout. Keep in sync with TEAM_LEADS in client TeamPortal.jsx.
+export const TEAM_LEADS = {
+    UPAS: [
+        { name: 'Sri Vemula Ajay Kumar', email: 'vemulaajaykumar@sssihl.edu.in' },
+        { name: 'Sai Sathya Jain (Testing)', email: 'saisathyajain@sssihl.edu.in' }, // test account
+    ],
+    DPAS: [
+        { name: 'Sri P Chandra Sekhar', email: 'pchandrasekhar@sssihl.edu.in' },
+    ],
+};
+
+// The lead (with their team) for an email address, or null.
+export function leadForEmail(email) {
+    const wanted = String(email || '').trim().toLowerCase();
+    for (const [team, leads] of Object.entries(TEAM_LEADS)) {
+        const lead = leads.find(l => l.email === wanted);
+        if (lead) return { team, ...lead };
+    }
+    return null;
+}
+
 export function normalizeTeam(team) {
     if (!team) return team;
     const upper = String(team).trim().toUpperCase();

@@ -1701,6 +1701,10 @@ function AdminPortal() {
                                                     <span className={`badge badge-status badge-status--${statusKey}`}>
                                                         {entry.assignmentStatus || 'Unassigned'}
                                                     </span>
+                                                    {entry.assignedTeam && (entry.leadReceivedAt
+                                                        ? <span className="badge badge-receipt badge-receipt--received" title={`Printout received by ${entry.leadReceivedName} on ${new Date(entry.leadReceivedAt).toLocaleString('en-IN')}`}>✓ Received</span>
+                                                        : <span className="badge badge-receipt" title="Team lead has not yet confirmed receiving the printout">Not received</span>
+                                                    )}
                                                 </div>
                                                 <div className="ic-actions">
                                                     <button className="btn-icon" onClick={() => openDetailsModal(entry)} title="View Details">
@@ -1901,6 +1905,12 @@ function AdminPortal() {
                                         <div className="detail-item">
                                             <label><Mail size={14} /> Team Email</label>
                                             <span>{selectedEntry.assignedToEmail}</span>
+                                        </div>
+                                        <div className="detail-item">
+                                            <label>Printout Received</label>
+                                            <span>{selectedEntry.leadReceivedAt
+                                                ? `By ${selectedEntry.leadReceivedName} on ${new Date(selectedEntry.leadReceivedAt).toLocaleString('en-IN')}`
+                                                : 'Not yet confirmed by the team lead'}</span>
                                         </div>
                                     </>
                                 )}
