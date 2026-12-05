@@ -14,6 +14,7 @@ import {
 import ChatBot from '../ChatBot/ChatBot';
 import NotificationBell from '../NotificationBell/NotificationBell';
 import { showToast } from '../Toast/toastBus';
+import { isReceiptTracked } from '../../utils/printoutReceipt';
 import './AdminPortal.css';
 
 const ADMIN_EMAIL = 'coeofficeinward@sssihl.edu.in';
@@ -1701,7 +1702,7 @@ function AdminPortal() {
                                                     <span className={`badge badge-status badge-status--${statusKey}`}>
                                                         {entry.assignmentStatus || 'Unassigned'}
                                                     </span>
-                                                    {entry.assignedTeam && (entry.leadReceivedAt
+                                                    {entry.assignedTeam && isReceiptTracked(entry) && (entry.leadReceivedAt
                                                         ? <span className="badge badge-receipt badge-receipt--received" title={`Printout received by ${entry.leadReceivedName} on ${new Date(entry.leadReceivedAt).toLocaleString('en-IN')}`}>✓ Received</span>
                                                         : <span className="badge badge-receipt" title="Team lead has not yet confirmed receiving the printout">Not received</span>
                                                     )}
@@ -1906,12 +1907,14 @@ function AdminPortal() {
                                             <label><Mail size={14} /> Team Email</label>
                                             <span>{selectedEntry.assignedToEmail}</span>
                                         </div>
-                                        <div className="detail-item">
-                                            <label>Printout Received</label>
-                                            <span>{selectedEntry.leadReceivedAt
-                                                ? `By ${selectedEntry.leadReceivedName} on ${new Date(selectedEntry.leadReceivedAt).toLocaleString('en-IN')}`
-                                                : 'Not yet confirmed by the team lead'}</span>
-                                        </div>
+                                        {isReceiptTracked(selectedEntry) && (
+                                            <div className="detail-item">
+                                                <label>Printout Received</label>
+                                                <span>{selectedEntry.leadReceivedAt
+                                                    ? `By ${selectedEntry.leadReceivedName} on ${new Date(selectedEntry.leadReceivedAt).toLocaleString('en-IN')}`
+                                                    : 'Not yet confirmed by the team lead'}</span>
+                                            </div>
+                                        )}
                                     </>
                                 )}
                                 <div className="detail-item">

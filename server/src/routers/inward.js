@@ -4,6 +4,7 @@ import { sendTeamPushNotifications } from '../services/webPush.js';
 import { notify, notifyMany, teamLink, adminEmail } from '../services/inAppNotify.js';
 import { ALL_TEAM, TEAM_MATCH_SQL, teamsFor, teamLabel, leadForEmail } from '../utils/teams.js';
 import { verifyGoogleIdToken } from '../services/googleAuth.js';
+import { isReceiptTracked } from '../utils/receipt.js';
 
 const TEAM_SLUG = { 'UPAS': 'upas', 'DPAS': 'dpas' };
 
@@ -436,6 +437,9 @@ inwardRouter.put('/:id/received', async (c) => {
         }
         if (!entry.assigned_team || !teamsFor(entry.assigned_team).includes(lead.team)) {
             return c.json({ success: false, message: `${entry.inward_no} is not assigned to the ${lead.team} team.` }, 403);
+        }
+        if (received && !isReceiptTracked(entry.created_at)) {
+            return c.json({ success: false, message: `${entry.inward_no} was created before 7 Dec 2026, 9:00 AM, when printout receipts started, so it can't be marked as received.` }, 400);
         }
 
         const audit = (action, description) => c.env.DB.prepare(

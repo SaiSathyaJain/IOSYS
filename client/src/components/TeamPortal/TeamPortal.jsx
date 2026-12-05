@@ -13,6 +13,7 @@ import {
 import ChatBot from '../ChatBot/ChatBot';
 import NotificationBell from '../NotificationBell/NotificationBell';
 import { showToast } from '../Toast/toastBus';
+import { isReceiptTracked } from '../../utils/printoutReceipt';
 import './TeamPortal.css';
 
 const TEAM_MAP = { 'upas': 'UPAS', 'dpas': 'DPAS' };
@@ -176,13 +177,14 @@ function TeamPortal() {
     };
 
     // Received / Not received chip shown on every assigned entry
-    const renderReceiptChip = (entry) => entry.leadReceivedAt
+    // Entries created before receipt tracking began show neither chip nor button.
+    const renderReceiptChip = (entry) => !isReceiptTracked(entry) ? null : entry.leadReceivedAt
         ? <span className="tp-receipt-chip received" title={`Printout received by ${entry.leadReceivedName} on ${formatReceiptTime(entry.leadReceivedAt)}`}><Check size={10}/> RECEIVED</span>
         : <span className="tp-receipt-chip" title="The team lead has not yet confirmed receiving the printout">NOT RECEIVED</span>;
 
     // Tick button, only for the signed-in lead of this portal
     const renderReceiptAction = (entry) => {
-        if (!isLeadSignedIn) return null;
+        if (!isLeadSignedIn || !isReceiptTracked(entry)) return null;
         const busy = receiptBusyId === entry.id;
         if (!entry.leadReceivedAt) {
             return <button className="tp-ac-btn received" disabled={busy} onClick={() => handleReceipt(entry, true)}>{busy ? 'SAVING…' : '✓ MARK RECEIVED'}</button>;
@@ -1468,13 +1470,13 @@ function TeamPortal() {
                                 {selectedInwardEntry.fileReference && <div className="detail-item"><label>File Reference</label><span>{selectedInwardEntry.fileReference}</span></div>}
                                 {selectedInwardEntry.assignmentInstructions && <div className="detail-item full"><label>Instructions</label><span>{selectedInwardEntry.assignmentInstructions}</span></div>}
                                 {selectedInwardEntry.remarks && <div className="detail-item full"><label>Remarks</label><span>{selectedInwardEntry.remarks}</span></div>}
-                                <div className="detail-item full"><label>Printout Received</label><span>{selectedInwardEntry.leadReceivedAt
+                                {isReceiptTracked(selectedInwardEntry) && <div className="detail-item full"><label>Printout Received</label><span>{selectedInwardEntry.leadReceivedAt
                                     ? `Received by ${selectedInwardEntry.leadReceivedName} on ${formatReceiptTime(selectedInwardEntry.leadReceivedAt)}`
-                                    : 'Not yet confirmed by the team lead'}</span></div>
+                                    : 'Not yet confirmed by the team lead'}</span></div>}
                             </div>
                         </div>
                         <div className="modal-footer">
-                            {isLeadSignedIn && !selectedInwardEntry.leadReceivedAt && (
+                            {isLeadSignedIn && isReceiptTracked(selectedInwardEntry) && !selectedInwardEntry.leadReceivedAt && (
                                 <button className="btn btn-secondary" disabled={receiptBusyId === selectedInwardEntry.id} onClick={() => handleReceipt(selectedInwardEntry, true)}><Check size={16}/> Mark Received</button>
                             )}
                             <button className="btn btn-primary" onClick={() => { setShowInwardModal(false); handleProcess(selectedInwardEntry); }}><ArrowRight size={16}/> Forward</button>
