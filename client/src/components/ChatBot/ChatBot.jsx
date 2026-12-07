@@ -32,15 +32,17 @@ import './ChatBot.css';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
+// Must be models the server allows (ALLOWED_CHAT_MODELS in server/src/utils/aiModels.js);
+// anything else is silently replaced by the server's default. The server also
+// falls back through its other free models if the chosen one is busy.
 const MODELS = [
-    { id: 'nvidia/nemotron-3-nano-30b-a3b:free',    label: 'Nemotron Nano 30B', badge: 'Fast'     },
-    { id: 'openai/gpt-oss-20b:free',                label: 'GPT OSS 20B',       badge: 'Fast'     },
-    { id: 'openai/gpt-oss-120b:free',               label: 'GPT OSS 120B',      badge: 'Powerful' },
-    { id: 'nvidia/nemotron-3-super-120b-a12b:free', label: 'Nemotron Super',    badge: 'Powerful' },
-    { id: 'qwen/qwen2.5-vl-32b-instruct:free',      label: 'Qwen VL 32B',       badge: 'Vision'   },
+    { id: 'nvidia/nemotron-3.5-lightning:free',     label: 'Nemotron Lightning', badge: 'Fast'     },
+    { id: 'nvidia/nemotron-3-ultra-550b-a55b:free', label: 'Nemotron Ultra',     badge: 'Powerful' },
+    { id: 'nvidia/nemotron-3.5-super-vl:free',      label: 'Nemotron Super VL',  badge: 'Vision'   },
+    { id: 'openrouter/free',                        label: 'Auto (any free)',    badge: 'Fast'     },
 ];
 const DEFAULT_MODEL = MODELS[0].id;
-const VISION_MODEL = 'qwen/qwen2.5-vl-32b-instruct:free';
+const VISION_MODEL = 'nvidia/nemotron-3.5-super-vl:free';
 const MAX_IMAGE_DIM = 1024;
 
 // Downscale + JPEG-encode an image file client-side so base64 payloads stay small

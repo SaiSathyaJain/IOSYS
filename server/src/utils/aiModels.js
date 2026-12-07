@@ -6,7 +6,8 @@
  * unhelpful "model unavailable" error. Keeping the lists here means there is a
  * single place to update when a model goes away.
  *
- * Verified available on 2026-09-08.
+ * Verified available on 2026-12-07 (nemotron-3-super-120b-a12b:free went
+ * paid-only and was the default, so every chat started with a failure).
  */
 
 // Text generation, in preference order. Each of these was confirmed with a real
@@ -15,19 +16,26 @@
 // These are reasoning models: when streaming they emit their thinking in a
 // separate `reasoning` delta (the UI ignores it), but on non-streaming calls the
 // prose can precede the JSON, so parsers must extract the {...} block.
+//
+// 'openrouter/free' is OpenRouter's own router: it picks whichever free model is
+// up at the moment, so it is the last resort that survives individual slugs
+// being retired.
 export const OPENROUTER_TEXT_MODELS = [
-    'nvidia/nemotron-3-super-120b-a12b:free',
     'nvidia/nemotron-3.5-lightning:free',
     'nvidia/nemotron-3-ultra-550b-a55b:free',
+    'nvidia/nemotron-3.5-super-vl:free',
+    'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+    'openrouter/free',
 ];
 
-// Image-capable models. The previous qwen/llama vision slugs no longer exist on
-// OpenRouter in any form. The gemma pair is currently rate-limited rather than
-// retired, so they are kept as the vision path.
+// Image-capable models. The gemma pair is often rate-limited (429) rather than
+// retired, so it sits behind the nemotron vision models.
 export const OPENROUTER_VISION_MODELS = [
-    'google/gemma-4-26b-a4b-it:free',
-    'google/gemma-4-31b-it:free',
+    'nvidia/nemotron-3.5-super-vl:free',
     'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+    'google/gemma-4-31b-it:free',
+    'google/gemma-4-26b-a4b-it:free',
+    'openrouter/free',
 ];
 
 export const OPENROUTER_DEFAULT_MODEL = OPENROUTER_TEXT_MODELS[0];

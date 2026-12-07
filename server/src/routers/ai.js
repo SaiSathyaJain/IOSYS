@@ -405,7 +405,11 @@ aiRouter.post('/chat', async (c) => {
         }
 
         // If user mentions a specific INW number, fetch its full audit trail
-        const lastUserMsg = [...messages].reverse().find(m => m.role === 'user')?.content || '';
+        // Content is a string, or an array of parts when an image is attached
+        const lastUserContent = [...messages].reverse().find(m => m.role === 'user')?.content || '';
+        const lastUserMsg = Array.isArray(lastUserContent)
+            ? lastUserContent.filter(p => p?.type === 'text').map(p => p.text || '').join(' ')
+            : String(lastUserContent);
         const inwardNoMatch = lastUserMsg.match(/INW\/\d{2}\/\d{2}\/\d{4}-\d+/i);
         let entryAuditTrail = '';
         if (inwardNoMatch) {
@@ -623,9 +627,12 @@ Never include ENTRIES_JSON for summary tables, counts, statistics, or grouped da
         }
 
         if (!aiRes) {
+            // Per-model errors are logged above; the raw provider text ("unavailable
+            // for free... use this slug instead") means nothing to the user.
+            console.error('All chat models failed. Last error:', lastErr);
             const message = isRateLimit
                 ? 'Daily free model limit reached on OpenRouter. The AI assistant will be available again tomorrow, or add credits at openrouter.ai to restore access immediately.'
-                : `AI service unavailable. ${lastErr}`;
+                : 'AI service unavailable. All free AI models are busy right now — please try again in a minute.';
             return c.json({ success: false, message }, 500);
         }
 
