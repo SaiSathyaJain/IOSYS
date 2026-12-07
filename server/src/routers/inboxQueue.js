@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { nextInwardNo, nextSequenceNo } from '../utils/inwardNumber.js';
 
 export const inboxQueueRouter = new Hono();
 
@@ -60,14 +61,10 @@ inboxQueueRouter.put('/:id/accept', async (c) => {
     ).bind(id).first();
     if (!item) return c.json({ success: false, message: 'Queue item not found' }, 404);
 
-    // Generate inward_no  (INW/DD/MM/YYYY-NNNN)
-    const countResult = await c.env.DB.prepare('SELECT COUNT(*) as count FROM inward').first();
-    const nextCount   = (countResult?.count || 0) + 1;
-    const date        = new Date(body.signReceiptDateTime || item.received_at);
-    const dd          = date.getDate().toString().padStart(2, '0');
-    const mm          = (date.getMonth() + 1).toString().padStart(2, '0');
-    const yyyy        = date.getFullYear();
-    const inwardNo    = `INW/${dd}/${mm}/${yyyy}-${nextCount.toString().padStart(4, '0')}`;
+    // Generate inward_no (INW/DD/MM/YYYY-NNNN) with the same generator as the
+    // admin "New Entry" route — never COUNT(*), which drifts behind the series.
+    const inwardNo = await nextInwardNo(c.env.DB, body.signReceiptDateTime || item.received_at);
+    const sequenceNo = await nextSequenceNo(c.env.DB);
 
     const hasTeam         = !!(body.assignedTeam);
     const assignedStatus  = hasTeam ? 'Pending' : 'Unassigned';
@@ -75,12 +72,13 @@ inboxQueueRouter.put('/:id/accept', async (c) => {
 
     const result = await c.env.DB.prepare(`
         INSERT INTO inward
-            (inward_no, means, particulars_from_whom, subject,
+            (sequence_no, inward_no, means, particulars_from_whom, subject,
              sign_receipt_datetime, assigned_team, assigned_to_email,
              assignment_instructions, assignment_date, assignment_status,
              due_date, remarks)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).bind(
+        sequenceNo,
         inwardNo,
         body.means               || 'Email',
         body.particularsFromWhom || item.ai_from || item.from_name || item.from_email,

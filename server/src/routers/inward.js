@@ -5,6 +5,7 @@ import { notify, notifyMany, teamLink, adminEmail } from '../services/inAppNotif
 import { ALL_TEAM, TEAM_MATCH_SQL, teamsFor, teamLabel, leadForEmail } from '../utils/teams.js';
 import { verifyGoogleIdToken } from '../services/googleAuth.js';
 import { isReceiptTracked } from '../utils/receipt.js';
+import { nextInwardNo, nextSequenceNo } from '../utils/inwardNumber.js';
 
 const TEAM_SLUG = { 'UPAS': 'upas', 'DPAS': 'dpas' };
 
@@ -212,21 +213,7 @@ inwardRouter.post('/', async (c) => {
             inwardNo = null; // will be set after insert using the row id
         } else {
             // Auto-generate: INW/DD/MM/YYYY-0000 for Email etc.
-            const entryDate = new Date(signReceiptDateTime);
-            const dd   = entryDate.getDate().toString().padStart(2, '0');
-            const mm   = (entryDate.getMonth() + 1).toString().padStart(2, '0');
-            const yyyy = entryDate.getFullYear();
-            const maxResult = await c.env.DB.prepare(`
-                SELECT MAX(seq) as max_seq FROM (
-                    SELECT MAX(CAST(SUBSTR(inward_no, INSTR(inward_no, '-') + 1, 4) AS INTEGER)) as seq
-                    FROM inward WHERE inward_no LIKE 'INW/%'
-                    UNION ALL
-                    SELECT MAX(CAST(SUBSTR(inward_no, INSTR(inward_no, '-') + 1, 4) AS INTEGER)) as seq
-                    FROM inward_deleted WHERE inward_no LIKE 'INW/%'
-                )
-            `).first();
-            const nextCount = (maxResult?.max_seq || 0) + 1;
-            inwardNo = `INW/${dd}/${mm}/${yyyy}-${nextCount.toString().padStart(4, '0')}`;
+            inwardNo = await nextInwardNo(c.env.DB, signReceiptDateTime);
         }
 
         const assignmentStatus = assignedTeam ? 'Pending' : 'Unassigned';
@@ -236,14 +223,7 @@ inwardRouter.post('/', async (c) => {
         const isNoinw = inwardNo === null;
         let nextSeq = null;
         if (!isNoinw) {
-            const seqResult = await c.env.DB.prepare(`
-                SELECT MAX(seq) as max_seq FROM (
-                    SELECT MAX(sequence_no) as seq FROM inward WHERE inward_no NOT LIKE 'NOINW-%'
-                    UNION ALL
-                    SELECT MAX(sequence_no) as seq FROM inward_deleted WHERE inward_no NOT LIKE 'NOINW-%'
-                )
-            `).first();
-            nextSeq = (seqResult?.max_seq || 0) + 1;
+            nextSeq = await nextSequenceNo(c.env.DB);
         }
 
         // Insert with a temporary placeholder for NOINW — will be updated with real id after insert
