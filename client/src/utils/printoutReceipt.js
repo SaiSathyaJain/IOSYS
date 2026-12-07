@@ -12,3 +12,8 @@ export function parseDbTime(value) {
 }
 
 export const isReceiptTracked = (entry) => parseDbTime(entry?.createdAt) >= RECEIPT_TRACKING_START;
+
+// When the lead confirmed receipt, e.g. "7 Dec 2026, 10:15 am" (lead_received_at is ISO)
+export const formatReceiptTime = (iso) => iso
+    ? new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true })
+    : '';

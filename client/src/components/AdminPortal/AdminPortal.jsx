@@ -14,7 +14,7 @@ import {
 import ChatBot from '../ChatBot/ChatBot';
 import NotificationBell from '../NotificationBell/NotificationBell';
 import { showToast } from '../Toast/toastBus';
-import { isReceiptTracked } from '../../utils/printoutReceipt';
+import { isReceiptTracked, formatReceiptTime } from '../../utils/printoutReceipt';
 import './AdminPortal.css';
 
 const ADMIN_EMAIL = 'coeofficeinward@sssihl.edu.in';
@@ -1702,10 +1702,6 @@ function AdminPortal() {
                                                     <span className={`badge badge-status badge-status--${statusKey}`}>
                                                         {entry.assignmentStatus || 'Unassigned'}
                                                     </span>
-                                                    {entry.assignedTeam && isReceiptTracked(entry) && (entry.leadReceivedAt
-                                                        ? <span className="badge badge-receipt badge-receipt--received" title={`Printout received by ${entry.leadReceivedName} on ${new Date(entry.leadReceivedAt).toLocaleString('en-IN')}`}>✓ Received</span>
-                                                        : <span className="badge badge-receipt" title="Team lead has not yet confirmed receiving the printout">Not received</span>
-                                                    )}
                                                 </div>
                                                 <div className="ic-actions">
                                                     <button className="btn-icon" onClick={() => openDetailsModal(entry)} title="View Details">
@@ -1755,6 +1751,20 @@ function AdminPortal() {
                                                     >{entry.remarks}</span>
                                                 )}
                                             </div>
+                                            {/* Printout receipt — confirmed by the team lead in the team portal */}
+                                            {entry.assignedTeam && isReceiptTracked(entry) && (
+                                                entry.leadReceivedAt ? (
+                                                    <div className="ic-receipt ic-receipt--received">
+                                                        <Check size={12} />
+                                                        <span>Printout received by <strong>{entry.leadReceivedName}</strong> · {formatReceiptTime(entry.leadReceivedAt)}</span>
+                                                    </div>
+                                                ) : (
+                                                    <div className="ic-receipt">
+                                                        <Clock size={12} />
+                                                        <span>Printout not yet received by the team lead</span>
+                                                    </div>
+                                                )
+                                            )}
                                         </motion.div>
                                     );
                                 });
@@ -1911,7 +1921,7 @@ function AdminPortal() {
                                             <div className="detail-item">
                                                 <label>Printout Received</label>
                                                 <span>{selectedEntry.leadReceivedAt
-                                                    ? `By ${selectedEntry.leadReceivedName} on ${new Date(selectedEntry.leadReceivedAt).toLocaleString('en-IN')}`
+                                                    ? `By ${selectedEntry.leadReceivedName} on ${formatReceiptTime(selectedEntry.leadReceivedAt)}`
                                                     : 'Not yet confirmed by the team lead'}</span>
                                             </div>
                                         )}
