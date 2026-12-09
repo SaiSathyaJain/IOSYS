@@ -86,7 +86,6 @@ function AdminPortal() {
     });
     const [smartFillLoading, setSmartFillLoading] = useState(false);
     const [smartFillResult, setSmartFillResult] = useState(null);
-    const [printDate, setPrintDate] = useState(() => new Date().toISOString().split('T')[0]);
     const [notesEntries, setNotesEntries] = useState([]);
     const [notesTab, setNotesTab] = useState('REGISTRAR');
     const [showNotesForm, setShowNotesForm] = useState(false);
@@ -1023,25 +1022,27 @@ function AdminPortal() {
 
     const isAdmin = adminUser?.role === 'admin' || adminUser?.email === ADMIN_EMAIL;
 
+    // Print uses the register's own From/To dates (and All/Manual tab), so it prints
+    // exactly what the list shows. No dates selected → today. Only "To" → that day.
     const handlePrint = async () => {
-        const [yyyy, mm, dd] = printDate.split('-');
-        const displayDate = `${dd}/${mm}/${yyyy}`;
+        const now = new Date();
+        const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        let from = dateFrom || dateTo || today;
+        let to   = dateTo || (dateFrom ? today : from);
+        if (from > to) [from, to] = [to, from];
 
-        let allEntries = entries;
+        const toDMY = (s) => { const [y, m, d] = s.split('-'); return `${d}/${m}/${y}`; };
+        const displayDate = from === to ? toDMY(from) : `${toDMY(from)} – ${toDMY(to)}`;
+        const manualOnly = inwardTab === 'manual';
+
+        let dayEntries;
         try {
-            const res = await inwardAPI.getAll();
-            allEntries = res.data.entries || [];
+            const res = await inwardAPI.getAll({ dateFrom: from, dateTo: to, manualOnly: manualOnly ? '1' : undefined });
+            dayEntries = res.data.entries || [];
         } catch (e) {
-            console.warn('Using cached entries for print');
+            showToast('Could not load entries to print. Please try again.', 'error');
+            return;
         }
-
-        // Extract date from inwardNo (format: INW/DD/MM/YYYY-NNNN)
-        const dayEntries = allEntries.filter(e => {
-            const match = (e.inwardNo || '').match(/^INW\/(\d{2})\/(\d{2})\/(\d{4})-/);
-            if (!match) return false;
-            const [, d, m, y] = match;
-            return `${y}-${m}-${d}` === printDate;
-        });
 
         const rows = dayEntries.map((e, i) => `
             <tr>
@@ -1078,7 +1079,7 @@ function AdminPortal() {
 <body>
   <div class="header">
     <h2>SSSIHL — Inward Register</h2>
-    <p>Date: <strong>${displayDate}</strong> &nbsp;|&nbsp; Total Entries: <strong>${dayEntries.length}</strong></p>
+    <p>${from === to ? 'Date' : 'Dates'}: <strong>${displayDate}</strong>${manualOnly ? ' &nbsp;|&nbsp; Manual entries only' : ''} &nbsp;|&nbsp; Total Entries: <strong>${dayEntries.length}</strong></p>
   </div>
   <table>
     <thead>
@@ -1095,7 +1096,7 @@ function AdminPortal() {
       </tr>
     </thead>
     <tbody>
-      ${rows || '<tr><td colspan="8" style="text-align:center;padding:16px;color:#888;">No entries found for this date</td></tr>'}
+      ${rows || `<tr><td colspan="9" style="text-align:center;padding:16px;color:#888;">No entries found for ${from === to ? 'this date' : 'these dates'}</td></tr>`}
     </tbody>
   </table>
   <div class="footer">Printed on ${new Date().toLocaleString('en-IN')} &mdash; SSSIHL Inward/Outward System</div>
@@ -1587,15 +1588,8 @@ function AdminPortal() {
                                 </button>
                             )}
                         </div>
-                        <div style={{ width: '1px', height: '24px', background: 'var(--border-color)', margin: '0 0.1rem' }} />
-                        <input
-                            type="date"
-                            className="form-input"
-                            value={printDate}
-                            onChange={e => setPrintDate(e.target.value)}
-                            style={{ padding: '0.35rem 0.6rem', fontSize: '0.82rem', width: 'auto' }}
-                        />
-                        <button className="btn btn-secondary ap-nav-action-btn" onClick={handlePrint} title="Print entries for selected date">
+                        <button className="btn btn-secondary ap-nav-action-btn" onClick={handlePrint}
+                            title={dateFrom || dateTo ? 'Print the entries for the selected dates' : "Print today's entries (choose From/To to print other dates)"}>
                             <Printer size={15} /> Print
                         </button>
                     </div>
