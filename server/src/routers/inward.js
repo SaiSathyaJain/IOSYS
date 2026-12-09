@@ -6,6 +6,7 @@ import { ALL_TEAM, TEAM_MATCH_SQL, teamsFor, teamLabel, leadForEmail } from '../
 import { verifyGoogleIdToken } from '../services/googleAuth.js';
 import { isReceiptTracked } from '../utils/receipt.js';
 import { nextInwardNo, nextSequenceNo } from '../utils/inwardNumber.js';
+import { isValidDay, istDaySql } from '../utils/dateRange.js';
 
 const TEAM_SLUG = { 'UPAS': 'upas', 'DPAS': 'dpas' };
 
@@ -14,7 +15,7 @@ export const inwardRouter = new Hono();
 // Get all inward entries
 inwardRouter.get('/', async (c) => {
     try {
-        const { search, status, team, dateFrom, dateTo, page, limit, manualOnly } = c.req.query();
+        const { search, status, team, dateFrom, dateTo, date, page, limit, manualOnly } = c.req.query();
         let where = ' WHERE 1=1';
         const params = [];
 
@@ -43,6 +44,11 @@ inwardRouter.get('/', async (c) => {
             endDateTime.setHours(23, 59, 59, 999);
             where += ' AND sign_receipt_datetime <= ?';
             params.push(endDateTime.toISOString());
+        }
+        // Single IST calendar day (team portal date filter)
+        if (isValidDay(date)) {
+            where += ` AND ${istDaySql('sign_receipt_datetime')}`;
+            params.push(date);
         }
 
         if (page) {

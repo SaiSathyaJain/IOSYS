@@ -570,6 +570,29 @@
 
 .tp-app.dark .tp-search-wrap input { color: #f0f6fc; }
 
+/* Date filter — same look as the search box; highlighted while a date is set */
+.tp-date-filter {
+    display: flex; align-items: center; gap: 0.35rem;
+    padding: 0.22rem 0.5rem; border-radius: 6px;
+    border: 1px solid #dde3ec; background: #f7f8fa;
+    color: #8b949e;
+}
+.tp-app.dark .tp-date-filter { border-color: rgba(255,255,255,0.1); background: rgba(255,255,255,0.04); }
+.tp-date-filter.active { border-color: #1e3166; background: #e8edf8; color: #1e3166; }
+.tp-app.dark .tp-date-filter.active { border-color: #5B7CFF; background: rgba(91,124,255,0.14); color: #a5b8ff; }
+.tp-date-filter input {
+    border: none; background: transparent; outline: none;
+    font-size: 0.79rem; color: #1a1f2e; font-family: inherit;
+}
+.tp-app.dark .tp-date-filter input { color: #f0f6fc; color-scheme: dark; }
+.tp-date-filter button {
+    display: flex; align-items: center; justify-content: center;
+    border: none; background: transparent; color: inherit;
+    padding: 0.1rem; border-radius: 4px; cursor: pointer;
+}
+.tp-date-filter button:hover { background: rgba(30,49,102,0.12); }
+.tp-app.dark .tp-date-filter button:hover { background: rgba(255,255,255,0.1); }
+
 .tp-table-wrap { overflow-x: auto; }
 
 .tp-history-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }

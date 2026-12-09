@@ -45,6 +45,16 @@ function loadStoredLead() {
     try { return JSON.parse(localStorage.getItem(LEAD_STORAGE_KEY)) || null; } catch { return null; }
 }
 
+// IST calendar day ('YYYY-MM-DD') of a stored UTC timestamp. Values without a
+// zone ("2026-12-07 03:15:00") are UTC, as SQLite stores them. Must agree with
+// the server's date filter (server/src/utils/dateRange.js).
+const istDay = (value) => {
+    if (!value) return '';
+    const s = String(value);
+    const t = Date.parse(/[zZ]$|[+-]\d{2}:?\d{2}$/.test(s) ? s : s.replace(' ', 'T') + 'Z');
+    return isNaN(t) ? '' : new Date(t + 330 * 60000).toISOString().slice(0, 10);
+};
+
 const formatReceiptTime = (iso) => iso
     ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
     : '';
@@ -81,6 +91,8 @@ function TeamPortal() {
     const [searchTerm, setSearchTerm] = useState('');
     const [pendingSearch, setPendingSearch] = useState('');
     const [completedSearch, setCompletedSearch] = useState('');
+    // One date filter shared by every list in the portal ('' = all dates)
+    const [filterDate, setFilterDate] = useState('');
     const [outwardPage, setOutwardPage] = useState(1);
     const OUTWARD_PAGE_SIZE = 20;
     const [showDetailsModal, setShowDetailsModal] = useState(false);
@@ -220,14 +232,15 @@ function TeamPortal() {
         const t = setTimeout(() => setDebouncedSearch(searchTerm), 300);
         return () => clearTimeout(t);
     }, [searchTerm]);
-    useEffect(() => { setOutwardPage(1); }, [viewTeam, debouncedSearch]);
-    useEffect(() => { loadEntries(); }, [viewTeam, debouncedSearch, outwardPage]);
+    useEffect(() => { setOutwardPage(1); }, [viewTeam, debouncedSearch, filterDate]);
+    useEffect(() => { loadEntries(); }, [viewTeam, debouncedSearch, outwardPage, filterDate]);
     useEffect(() => {
         const t = setTimeout(() => setDebouncedCompletedSearch(completedSearch), 300);
         return () => clearTimeout(t);
     }, [completedSearch]);
-    useEffect(() => { setCompletedPage(1); }, [selectedTeam, debouncedCompletedSearch]);
-    useEffect(() => { loadCompletedInward(); }, [selectedTeam, debouncedCompletedSearch, completedPage]);
+    useEffect(() => { setCompletedPage(1); }, [selectedTeam, debouncedCompletedSearch, filterDate]);
+    useEffect(() => { loadCompletedInward(); }, [selectedTeam, debouncedCompletedSearch, completedPage, filterDate]);
+    useEffect(() => { setShowLimit(5); }, [filterDate]);
     const [pushEnabled, setPushEnabled] = useState(false);
     useEffect(() => {
         if (selectedTeam) checkPushStatus();
@@ -268,6 +281,7 @@ function TeamPortal() {
                 team: selectedTeam || undefined,
                 status: 'Completed',
                 search: debouncedCompletedSearch || undefined,
+                date: filterDate || undefined,
                 page: completedPage,
                 limit: COMPLETED_PAGE_SIZE
             });
@@ -284,6 +298,7 @@ function TeamPortal() {
             const outwardRes = await outwardAPI.getAll({
                 team: viewTeam,
                 search: debouncedSearch || undefined,
+                date: filterDate || undefined,
                 page: outwardPage,
                 limit: OUTWARD_PAGE_SIZE
             });
@@ -586,17 +601,47 @@ function TeamPortal() {
         );
     };
 
+    // Pending entries are all loaded up front, so the date filter is applied here;
+    // completed and outward lists are paginated and filtered by the server.
+    const datedPending = filterDate
+        ? pendingInward.filter(e => istDay(e.signReceiptDatetime) === filterDate)
+        : pendingInward;
+
     const getFilteredPending = () => {
         let base;
         switch (pendingFilter) {
-            case 'overdue': base = pendingInward.filter(e => isOverdue(e.dueDate)); break;
-            case 'recent':  base = [...pendingInward].slice(0, 5); break;
-            default:        base = pendingInward;
+            case 'overdue': base = datedPending.filter(e => isOverdue(e.dueDate)); break;
+            case 'recent':  base = [...datedPending].slice(0, 5); break;
+            default:        base = datedPending;
         }
         return applyInwardSearch(base, pendingSearch);
     };
 
+    const filterDateLabel = filterDate
+        ? new Date(`${filterDate}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+        : '';
+
+    const renderDateFilter = () => (
+        <div className={`tp-date-filter${filterDate ? ' active' : ''}`} title="Show only entries from this date">
+            <Calendar size={13}/>
+            <input type="date" value={filterDate} max={istDay(new Date().toISOString())}
+                onChange={e => setFilterDate(e.target.value)} aria-label="Filter by date"/>
+            {filterDate && (
+                <button type="button" onClick={() => setFilterDate('')} title="Show all dates" aria-label="Clear date filter">
+                    <X size={12}/>
+                </button>
+            )}
+        </div>
+    );
+
+    // Empty-state text for the inward lists, mentioning whichever filters are active
+    const emptyInwardText = (search, fallback) => {
+        if (filterDate) return search ? `No matches on ${filterDateLabel}.` : `No entries on ${filterDateLabel}.`;
+        return search ? 'No matches found.' : fallback;
+    };
+
     const overdueCount     = pendingInward.filter(e => isOverdue(e.dueDate)).length;
+    const datedOverdueCount = datedPending.filter(e => isOverdue(e.dueDate)).length;
     const displayedPending = getFilteredPending().slice(0, showLimit);
     const totalFiltered   = getFilteredPending().length;
     const completionRate  = teamStats?.totalAssigned > 0
@@ -716,16 +761,19 @@ function TeamPortal() {
                                 <h3>Completed Assignments</h3>
                                 <span className="tp-count-pill">{completedTotal}</span>
                             </div>
-                            <div className="tp-search-wrap">
-                                <Search size={13}/>
-                                <input type="text" placeholder="Search completed..."
-                                    value={completedSearch} onChange={e => setCompletedSearch(e.target.value)}/>
+                            <div className="tp-history-controls">
+                                {renderDateFilter()}
+                                <div className="tp-search-wrap">
+                                    <Search size={13}/>
+                                    <input type="text" placeholder="Search completed..."
+                                        value={completedSearch} onChange={e => setCompletedSearch(e.target.value)}/>
+                                </div>
                             </div>
                         </div>
                         {loading ? (
                             <div className="tp-center-state"><Loader2 size={24} className="spin"/></div>
                         ) : completedInward.length === 0 ? (
-                            <div className="tp-center-state"><CheckCircle2 size={32} style={{opacity:0.3}}/><p>{completedSearch ? 'No matches found.' : 'No completed assignments yet.'}</p></div>
+                            <div className="tp-center-state"><CheckCircle2 size={32} style={{opacity:0.3}}/><p>{emptyInwardText(completedSearch, 'No completed assignments yet.')}</p></div>
                         ) : (
                             <>
                                 <motion.div className="tp-assign-list" variants={{ animate: { transition: { staggerChildren: 0.05 } } }} initial="initial" animate="animate">
@@ -784,8 +832,8 @@ function TeamPortal() {
                             <div className="tp-card-title-row">
                                 <Clock size={16} className="tp-icon-muted"/>
                                 <h3>Pending Assignments</h3>
-                                <span className="tp-count-pill">{pendingInward.length}</span>
-                                {overdueCount > 0 && <span className="tp-overdue-pill">{overdueCount} OVERDUE</span>}
+                                <span className="tp-count-pill">{datedPending.length}</span>
+                                {datedOverdueCount > 0 && <span className="tp-overdue-pill">{datedOverdueCount} OVERDUE</span>}
                             </div>
                             <div className="tp-history-controls">
                                 <div className="tp-filter-tabs">
@@ -796,6 +844,7 @@ function TeamPortal() {
                                         </button>
                                     ))}
                                 </div>
+                                {renderDateFilter()}
                                 <div className="tp-search-wrap">
                                     <Search size={13}/>
                                     <input type="text" placeholder="Search pending..."
@@ -806,7 +855,7 @@ function TeamPortal() {
                         {loading ? (
                             <div className="tp-center-state"><Loader2 size={24} className="spin"/></div>
                         ) : displayedPending.length === 0 ? (
-                            <div className="tp-center-state"><CheckCircle2 size={32} style={{opacity:0.3}}/><p>{pendingSearch ? 'No matches found.' : `No ${pendingFilter !== 'all' ? pendingFilter : 'pending'} assignments.`}</p></div>
+                            <div className="tp-center-state"><CheckCircle2 size={32} style={{opacity:0.3}}/><p>{emptyInwardText(pendingSearch, `No ${pendingFilter !== 'all' ? pendingFilter : 'pending'} assignments.`)}</p></div>
                         ) : (
                             <motion.div className="tp-assign-list" variants={{ animate: { transition: { staggerChildren: 0.05 } } }} initial="initial" animate="animate">
                                 {displayedPending.map(entry => (
@@ -864,6 +913,7 @@ function TeamPortal() {
                                         </button>
                                     ))}
                                 </div>
+                                {renderDateFilter()}
                                 <div className="tp-search-wrap">
                                     <Search size={13}/>
                                     <input type="text" placeholder="Search history..."
@@ -872,7 +922,7 @@ function TeamPortal() {
                             </div>
                         </div>
                         {filteredEntries.length === 0 ? (
-                            <div className="tp-center-state"><ArrowUpFromLine size={28} style={{opacity:0.3}}/><p>No outward entries yet.</p></div>
+                            <div className="tp-center-state"><ArrowUpFromLine size={28} style={{opacity:0.3}}/><p>{filterDate ? `No outward entries on ${filterDateLabel}.` : 'No outward entries yet.'}</p></div>
                         ) : (
                             <div className="tp-table-wrap">
                                 <table className="tp-history-table">
@@ -979,8 +1029,8 @@ function TeamPortal() {
                                 <div className="tp-card-title-row">
                                     <Clock size={16} className="tp-icon-muted"/>
                                     <h3>Pending Assignments</h3>
-                                    <span className="tp-count-pill">{pendingInward.length}</span>
-                                    {overdueCount > 0 && <span className="tp-overdue-pill">{overdueCount} OVERDUE</span>}
+                                    <span className="tp-count-pill">{datedPending.length}</span>
+                                    {datedOverdueCount > 0 && <span className="tp-overdue-pill">{datedOverdueCount} OVERDUE</span>}
                                 </div>
                                 <div className="tp-history-controls">
                                     <div className="tp-filter-tabs">
@@ -992,6 +1042,7 @@ function TeamPortal() {
                                             </button>
                                         ))}
                                     </div>
+                                    {renderDateFilter()}
                                     <div className="tp-search-wrap">
                                         <Search size={13}/>
                                         <input type="text" placeholder="Search pending..."
@@ -1005,7 +1056,7 @@ function TeamPortal() {
                             ) : displayedPending.length === 0 ? (
                                 <div className="tp-center-state">
                                     <CheckCircle2 size={32} style={{opacity:0.3}}/>
-                                    <p>{pendingSearch ? 'No matches found.' : `No ${pendingFilter !== 'all' ? pendingFilter : 'pending'} assignments.`}</p>
+                                    <p>{emptyInwardText(pendingSearch, `No ${pendingFilter !== 'all' ? pendingFilter : 'pending'} assignments.`)}</p>
                                 </div>
                             ) : (
                                 <div className="tp-assign-list">
@@ -1067,6 +1118,7 @@ function TeamPortal() {
                                         </button>
                                     ))}
                                 </div>
+                                {renderDateFilter()}
                                 <div className="tp-search-wrap">
                                     <Search size={13}/>
                                     <input type="text" placeholder="Search history..."
@@ -1078,7 +1130,7 @@ function TeamPortal() {
                         {filteredEntries.length === 0 ? (
                             <div className="tp-center-state">
                                 <ArrowUpFromLine size={28} style={{opacity:0.3}}/>
-                                <p>No outward entries yet.</p>
+                                <p>{filterDate ? `No outward entries on ${filterDateLabel}.` : 'No outward entries yet.'}</p>
                             </div>
                         ) : (
                             <div className="tp-table-wrap">

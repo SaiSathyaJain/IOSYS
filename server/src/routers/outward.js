@@ -1,12 +1,13 @@
 import { Hono } from 'hono';
 import { toCamelCase } from '../utils/caseConverter.js';
+import { isValidDay, istDaySql } from '../utils/dateRange.js';
 
 export const outwardRouter = new Hono();
 
 // Get all outward entries
 outwardRouter.get('/', async (c) => {
     try {
-        const { team, startDate, endDate, search, page, limit } = c.req.query();
+        const { team, startDate, endDate, date, search, page, limit } = c.req.query();
         let where = ' WHERE 1=1';
         const params = [];
 
@@ -28,6 +29,11 @@ outwardRouter.get('/', async (c) => {
             endDateTime.setHours(23, 59, 59, 999);
             where += ' AND sign_receipt_datetime <= ?';
             params.push(endDateTime.toISOString());
+        }
+        // Single IST calendar day — matches the DATE column shown in team portal history
+        if (isValidDay(date)) {
+            where += ` AND ${istDaySql('created_at')}`;
+            params.push(date);
         }
 
         let total = null;
