@@ -29,6 +29,7 @@ const TEAM_LEADS = {
     ],
     DPAS: [
         { name: 'Sri P Chandra Sekhar', email: 'pchandrasekhar@sssihl.edu.in' },
+        { name: 'Sri K Shanmukha Rao', email: 'shanmukharaok@sssihl.edu.in' },
     ],
 };
 const LEAD_STORAGE_KEY = 'teamLead';
@@ -130,7 +131,10 @@ function TeamPortal() {
     const [showLeadSignIn, setShowLeadSignIn] = useState(false);
     const [receiptBusyId, setReceiptBusyId] = useState(null);
     const portalLeads = TEAM_LEADS[selectedTeam] || [];
-    const portalLead = portalLeads[0] || null; // named in the sign-in prompt
+    const portalLead = portalLeads[0] || null;
+    // "A", "A or B", "A, B or C" — every lead of this portal's team
+    const joinOr = (items) => items.length > 1 ? `${items.slice(0, -1).join(', ')} or ${items[items.length - 1]}` : (items[0] || '');
+    const portalLeadNames = joinOr(portalLeads.map(l => l.name));
     const isLeadSignedIn = !!(teamLead
         && portalLeads.some(l => l.email === teamLead.email)
         && teamLead.exp * 1000 > Date.now());
@@ -147,7 +151,7 @@ function TeamPortal() {
             const email = String(payload.email || '').toLowerCase();
             const match = portalLeads.find(l => l.email === email);
             if (!match) {
-                showToast(`${payload.email} is not the ${selectedTeam} team lead. Only ${portalLead?.name || 'the team lead'} can sign in here.`, 'error');
+                showToast(`${payload.email} is not a ${selectedTeam} team lead. Only ${portalLeadNames || 'the team lead'} can sign in here.`, 'error');
                 googleLogout();
                 return;
             }
@@ -1549,10 +1553,21 @@ function TeamPortal() {
                         <div className="modal-body">
                             {portalLead ? (
                                 <>
-                                    <p className="tp-lead-signin-text">
-                                        Only the {selectedTeam} team lead, <strong>{portalLead.name}</strong>, can mark entries as received.
-                                        Sign in with <strong>{portalLead.email}</strong>.
-                                    </p>
+                                    {portalLeads.length === 1 ? (
+                                        <p className="tp-lead-signin-text">
+                                            Only the {selectedTeam} team lead, <strong>{portalLead.name}</strong>, can mark entries as received.
+                                            Sign in with <strong>{portalLead.email}</strong>.
+                                        </p>
+                                    ) : (
+                                        <p className="tp-lead-signin-text">
+                                            Only the {selectedTeam} team leads can mark entries as received. Sign in with one of:
+                                            {portalLeads.map(l => (
+                                                <span key={l.email} style={{ display: 'block', marginTop: '0.3rem' }}>
+                                                    <strong>{l.name}</strong> — {l.email}
+                                                </span>
+                                            ))}
+                                        </p>
+                                    )}
                                     <div className="tp-lead-signin-btn">
                                         <GoogleLogin
                                             onSuccess={handleLeadSignIn}

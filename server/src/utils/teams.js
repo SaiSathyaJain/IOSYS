@@ -27,6 +27,7 @@ export const TEAM_LEADS = {
     ],
     DPAS: [
         { name: 'Sri P Chandra Sekhar', email: 'pchandrasekhar@sssihl.edu.in' },
+        { name: 'Sri K Shanmukha Rao', email: 'shanmukharaok@sssihl.edu.in' },
     ],
 };
 
