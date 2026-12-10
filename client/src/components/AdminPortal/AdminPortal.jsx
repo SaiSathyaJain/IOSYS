@@ -1358,7 +1358,7 @@ function AdminPortal() {
                                     <div className="form-group">
                                         <label className="form-label">Inward No.</label>
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                            {/* Main number: prefix + editable number */}
+                                            {/* Main number: prefix + next number (read-only — the server assigns it) */}
                                             <div style={{ display: 'flex', alignItems: 'center', flex: 1 }}>
                                                 <span style={{
                                                     fontFamily: 'monospace',
@@ -1387,9 +1387,11 @@ function AdminPortal() {
                                                     name="inwardNo"
                                                     className="form-input"
                                                     value={formData.inwardNo}
-                                                    onChange={handleChange}
-                                                    placeholder="0113"
-                                                    style={{ fontFamily: 'monospace', borderRadius: '0 6px 6px 0', width: '80px' }}
+                                                    readOnly
+                                                    tabIndex={-1}
+                                                    placeholder="…"
+                                                    title="Assigned automatically — the next number in the register"
+                                                    style={{ fontFamily: 'monospace', borderRadius: '0 6px 6px 0', width: '80px', cursor: 'not-allowed', opacity: 0.75, background: 'var(--input-bg, rgba(255,255,255,0.05))' }}
                                                 />
                                             </div>
                                             {/* Optional suffix */}

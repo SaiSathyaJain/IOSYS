@@ -5,7 +5,7 @@ import { notify, notifyMany, teamLink, adminEmail } from '../services/inAppNotif
 import { ALL_TEAM, TEAM_MATCH_SQL, teamsFor, teamLabel, leadForEmail } from '../utils/teams.js';
 import { verifyGoogleIdToken } from '../services/googleAuth.js';
 import { isReceiptTracked } from '../utils/receipt.js';
-import { nextInwardNo, nextSequenceNo } from '../utils/inwardNumber.js';
+import { nextInwardNo, nextInwardSeq, nextSequenceNo, assignManualInwardNo } from '../utils/inwardNumber.js';
 import { isValidDay, istDaySql } from '../utils/dateRange.js';
 
 const TEAM_SLUG = { 'UPAS': 'upas', 'DPAS': 'dpas' };
@@ -171,12 +171,8 @@ inwardRouter.delete('/deleted/:id', async (c) => {
 // Only checks live table — it's a suggestion; DB UNIQUE constraint prevents real conflicts
 inwardRouter.get('/next-no', async (c) => {
     try {
-        const maxResult = await c.env.DB.prepare(`
-            SELECT MAX(CAST(SUBSTR(inward_no, INSTR(inward_no, '-') + 1, 4) AS INTEGER)) as max_seq
-            FROM inward WHERE inward_no LIKE 'INW/%'
-        `).first();
-        const nextCount = (maxResult?.max_seq || 0) + 1;
-        return c.json({ success: true, nextNo: nextCount.toString().padStart(4, '0') });
+        // Same source as the number actually assigned on create (live + recycle bin)
+        return c.json({ success: true, nextNo: await nextInwardSeq(c.env.DB) });
     } catch (error) {
         return c.json({ success: false, message: error.message }, 500);
     }
@@ -212,8 +208,10 @@ inwardRouter.post('/', async (c) => {
 
         let inwardNo;
         if (MANUAL_MEANS.includes(means) && manualInwardNo?.trim()) {
-            // Admin supplied an explicit inward number
-            inwardNo = manualInwardNo.trim();
+            // Admin chose the date and optional suffix; the NNNN part is always
+            // assigned by the server (the form shows it read-only as a preview).
+            inwardNo = await assignManualInwardNo(c.env.DB, manualInwardNo)
+                || manualInwardNo.trim(); // unrecognised shape — keep as entered
         } else if (MANUAL_MEANS.includes(means)) {
             // Manual means but no number given — placeholder; uses id after insert (no sequence consumed)
             inwardNo = null; // will be set after insert using the row id

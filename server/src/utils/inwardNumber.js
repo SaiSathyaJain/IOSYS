@@ -30,15 +30,30 @@ const MAX_SEQUENCE_NO_SQL = `
     )
 `;
 
+// Next NNNN as a zero-padded string, e.g. "3154".
+export async function nextInwardSeq(db) {
+    const row = await db.prepare(MAX_INWARD_SEQ_SQL).first();
+    return ((row?.max_seq || 0) + 1).toString().padStart(4, '0');
+}
+
 export async function nextInwardNo(db, dateInput) {
     const parsed = new Date(dateInput);
     const date = isNaN(parsed) ? new Date() : parsed;
     const dd   = date.getDate().toString().padStart(2, '0');
     const mm   = (date.getMonth() + 1).toString().padStart(2, '0');
     const yyyy = date.getFullYear();
-    const row  = await db.prepare(MAX_INWARD_SEQ_SQL).first();
-    const next = (row?.max_seq || 0) + 1;
-    return `INW/${dd}/${mm}/${yyyy}-${next.toString().padStart(4, '0')}`;
+    return `INW/${dd}/${mm}/${yyyy}-${await nextInwardSeq(db)}`;
+}
+
+// Manual entries (Post / Hand Delivery / Courier) arrive as
+// "INW/DD/MM/YYYY-NNNN" or "INW/DD/MM/YYYY-NNNN-suffix". The admin picks the
+// date and the optional suffix, but NNNN is always assigned here, so a stale
+// form or a typed number can never skip ahead or reuse a number.
+// Returns null if the value isn't in that shape.
+export async function assignManualInwardNo(db, supplied) {
+    const m = /^(INW\/\d{2}\/\d{2}\/\d{4}-)\d+(-.+)?$/.exec(String(supplied || '').trim());
+    if (!m) return null;
+    return `${m[1]}${await nextInwardSeq(db)}${m[2] || ''}`;
 }
 
 // sequence_no only counts real entries (not NOINW placeholders).
