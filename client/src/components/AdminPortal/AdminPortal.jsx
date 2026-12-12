@@ -84,6 +84,9 @@ function AdminPortal() {
         dueDate: '',
         remarks: ''
     });
+    // Set when the admin tries to save without a team; the message clears itself
+    // once a team is chosen (it only shows while assignedTeam is still empty).
+    const [teamError, setTeamError] = useState(false);
     const [smartFillLoading, setSmartFillLoading] = useState(false);
     const [smartFillResult, setSmartFillResult] = useState(null);
     const [notesEntries, setNotesEntries] = useState([]);
@@ -511,6 +514,10 @@ function AdminPortal() {
 
     const handleInboxAccept = async () => {
         if (!inboxAcceptItem) return;
+        if (!inboxAcceptData.assignedTeam) {
+            showToast('This entry needs a team assigned before it can be created.', 'warning');
+            return;
+        }
         setInboxAccepting(true);
         const acceptedId = inboxAcceptItem.id;
         try {
@@ -537,8 +544,16 @@ function AdminPortal() {
         }
     };
 
+    const TEAM_REQUIRED_TEXT = 'This entry needs a team assigned. Choose UPAS, DPAS or All Team — entries cannot be saved unassigned.';
+
     const handleSubmit = async (e) => {
         e.preventDefault();
+        if (!formData.assignedTeam) {
+            setTeamError(true);
+            showToast(TEAM_REQUIRED_TEXT, 'warning');
+            document.getElementById('new-entry-team')?.focus();
+            return;
+        }
         try {
             let submitData = formData;
             if (MANUAL_INWARD_MEANS.includes(formData.means) && formData.inwardNo?.trim() && formData.signReceiptDateTime) {
@@ -554,8 +569,8 @@ function AdminPortal() {
             const newId      = response.data.id;
             const inwardNo   = response.data.inwardNo;
 
-            if (formData.assignedTeam && newId) {
-                // Admin manually picked a team — assign directly
+            if (newId) {
+                // A team is always chosen (required above and by the server) — assign directly
                 await inwardAPI.assign(newId, {
                     assignedTeam:           formData.assignedTeam,
                     assignedToEmail:        formData.assignedToEmail,
@@ -566,35 +581,6 @@ function AdminPortal() {
                     inwardNo, team: formData.assignedTeam,
                     email: formData.assignedToEmail, subject: formData.subject,
                 });
-            } else if (newId) {
-                // No team selected — get AI suggestion, then let admin approve via reassign modal
-                setShowForm(false);
-                resetForm();
-                loadData();
-                setCreateSuccess({ inwardNo, subject: formData.subject });
-                try {
-                    const aiRes = await aiAPI.suggestAssign({
-                        subject: formData.subject,
-                        from:    formData.particularsFromWhom,
-                        remarks: formData.remarks,
-                        means:   formData.means,
-                    });
-                    const s = aiRes.data.suggestion || {};
-                    if (s.assignedTeam) {
-                        setReassignData({
-                            assignedTeam:           s.assignedTeam,
-                            assignedToEmail:        TEAM_EMAILS[s.assignedTeam] || '',
-                            assignmentInstructions: s.assignmentInstructions || '',
-                            dueDate:                s.dueDate || '',
-                        });
-                        const entryRes = await inwardAPI.get(newId);
-                        setSelectedEntry(entryRes.data.entry);
-                        setShowReassignModal(true);
-                    }
-                } catch {
-                    // AI failed silently — entry stays unassigned
-                }
-                return;
             }
 
             setShowForm(false);
@@ -602,7 +588,12 @@ function AdminPortal() {
             loadData();
         } catch (error) {
             console.error('Error creating entry:', error);
-            showToast('Error creating entry: ' + error.message, 'error');
+            if (error.response?.data?.code === 'TEAM_REQUIRED') {
+                setTeamError(true);
+                showToast(TEAM_REQUIRED_TEXT, 'warning');
+            } else {
+                showToast('Error creating entry: ' + (error.response?.data?.message || error.message), 'error');
+            }
         }
     };
 
@@ -634,6 +625,7 @@ function AdminPortal() {
         });
         setSmartFillResult(null);
         setDuplicateWarnings([]);
+        setTeamError(false);
     };
 
     const handleSmartFill = async () => {
@@ -1483,17 +1475,26 @@ function AdminPortal() {
                                 </div>
 
                                 <div className="section-block">
-                                    <h4 className="section-title"><ClipboardList size={16} /> Team Assignment <span className="section-optional">(optional — can be done later)</span></h4>
+                                    <h4 className="section-title"><ClipboardList size={16} /> Team Assignment <span className="section-optional">(required)</span></h4>
 
                                     <div className="grid-2">
                                         <div className="form-group">
-                                            <label className="form-label">Assign to Team</label>
-                                            <select name="assignedTeam" className="form-select" value={formData.assignedTeam} onChange={handleChange}>
-                                                <option value="">Leave Unassigned</option>
+                                            <label className="form-label" htmlFor="new-entry-team">Assign to Team *</label>
+                                            <select id="new-entry-team" name="assignedTeam" className="form-select"
+                                                value={formData.assignedTeam} onChange={handleChange}
+                                                aria-invalid={teamError && !formData.assignedTeam}
+                                                style={teamError && !formData.assignedTeam ? { borderColor: '#ef4444', boxShadow: '0 0 0 3px rgba(239,68,68,0.15)' } : undefined}>
+                                                <option value="" disabled>Select a team…</option>
                                                 <option value="UPAS">UPAS Team</option>
                                                 <option value="DPAS">DPAS Team</option>
                                                 <option value="All Team">All Team</option>
                                             </select>
+                                            {teamError && !formData.assignedTeam && (
+                                                <div role="alert" style={{ display: 'flex', alignItems: 'flex-start', gap: '0.35rem', marginTop: '0.4rem', fontSize: '0.78rem', color: '#ef4444' }}>
+                                                    <AlertCircle size={14} style={{ flexShrink: 0, marginTop: '1px' }} />
+                                                    <span>{TEAM_REQUIRED_TEXT}</span>
+                                                </div>
+                                            )}
                                         </div>
                                     </div>
 
@@ -2518,12 +2519,19 @@ function AdminPortal() {
                             </div>
                             <div className="grid-2">
                                 <div className="form-group">
-                                    <label className="form-label">Assign Team</label>
+                                    <label className="form-label">Assign Team *</label>
                                     <select className="form-select" value={inboxAcceptData.assignedTeam || ''}
-                                        onChange={e => setInboxAcceptData(p => ({ ...p, assignedTeam: e.target.value, assignedToEmail: TEAM_EMAILS[e.target.value] || '' }))}>
-                                        <option value="">— No Assignment —</option>
+                                        onChange={e => setInboxAcceptData(p => ({ ...p, assignedTeam: e.target.value, assignedToEmail: TEAM_EMAILS[e.target.value] || '' }))}
+                                        style={!inboxAcceptData.assignedTeam ? { borderColor: '#ef4444' } : undefined}>
+                                        <option value="" disabled>Select a team…</option>
                                         <option>UPAS</option><option>DPAS</option><option>All Team</option>
                                     </select>
+                                    {!inboxAcceptData.assignedTeam && (
+                                        <div role="alert" style={{ display: 'flex', alignItems: 'flex-start', gap: '0.35rem', marginTop: '0.4rem', fontSize: '0.78rem', color: '#ef4444' }}>
+                                            <AlertCircle size={14} style={{ flexShrink: 0, marginTop: '1px' }} />
+                                            <span>This entry needs a team assigned before it can be created.</span>
+                                        </div>
+                                    )}
                                 </div>
                                 <div className="form-group">
                                     <label className="form-label">Due Date</label>
@@ -2544,7 +2552,8 @@ function AdminPortal() {
                         </div>
                         <div className="modal-footer">
                             <button className="btn btn-ghost" onClick={() => setInboxAcceptItem(null)}>Cancel</button>
-                            <button className="btn btn-primary" onClick={handleInboxAccept} disabled={inboxAccepting || !inboxAcceptData.subject || !inboxAcceptData.particularsFromWhom}>
+                            <button className="btn btn-primary" onClick={handleInboxAccept} disabled={inboxAccepting || !inboxAcceptData.subject || !inboxAcceptData.particularsFromWhom || !inboxAcceptData.assignedTeam}
+                                title={!inboxAcceptData.assignedTeam ? 'Assign a team first' : undefined}>
                                 {inboxAccepting ? <><Loader2 size={15} className="spin" /> Creating…</> : <><Check size={15} /> Create Inward Entry</>}
                             </button>
                         </div>

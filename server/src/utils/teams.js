@@ -14,6 +14,12 @@ export const ALL_TEAM = 'All Team';
 // SQL condition for "this entry belongs to team ?" — binds one param, the team.
 export const TEAM_MATCH_SQL = `assigned_team IN (?, '${ALL_TEAM}')`;
 
+// Every value an entry can be assigned to.
+export const ASSIGNABLE_TEAMS = [...TEAMS, ALL_TEAM];
+export const isAssignableTeam = (team) => ASSIGNABLE_TEAMS.includes(team);
+export const TEAM_REQUIRED_MESSAGE =
+    'This entry needs a team assigned (UPAS, DPAS or All Team). Choose a team before saving — entries cannot be created unassigned.';
+
 // The real teams behind an assignment value.
 export const teamsFor = (team) => (team === ALL_TEAM ? TEAMS : [team]);
 

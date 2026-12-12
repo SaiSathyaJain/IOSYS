@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { nextInwardNo, nextSequenceNo } from '../utils/inwardNumber.js';
+import { isAssignableTeam, TEAM_REQUIRED_MESSAGE } from '../utils/teams.js';
 
 export const inboxQueueRouter = new Hono();
 
@@ -60,6 +61,11 @@ inboxQueueRouter.put('/:id/accept', async (c) => {
         'SELECT * FROM inbox_queue WHERE id = ?'
     ).bind(id).first();
     if (!item) return c.json({ success: false, message: 'Queue item not found' }, 404);
+
+    // Every entry must go to a team — unassigned entries never reach any portal.
+    if (!isAssignableTeam(body.assignedTeam)) {
+        return c.json({ success: false, code: 'TEAM_REQUIRED', message: TEAM_REQUIRED_MESSAGE }, 400);
+    }
 
     // Generate inward_no (INW/DD/MM/YYYY-NNNN) with the same generator as the
     // admin "New Entry" route — never COUNT(*), which drifts behind the series.

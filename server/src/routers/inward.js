@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { toCamelCase } from '../utils/caseConverter.js';
 import { sendTeamPushNotifications } from '../services/webPush.js';
 import { notify, notifyMany, teamLink, adminEmail } from '../services/inAppNotify.js';
-import { ALL_TEAM, TEAM_MATCH_SQL, teamsFor, teamLabel, leadForEmail } from '../utils/teams.js';
+import { ALL_TEAM, TEAM_MATCH_SQL, teamsFor, teamLabel, leadForEmail, isAssignableTeam, TEAM_REQUIRED_MESSAGE } from '../utils/teams.js';
 import { verifyGoogleIdToken } from '../services/googleAuth.js';
 import { isReceiptTracked } from '../utils/receipt.js';
 import { nextInwardNo, nextInwardSeq, nextSequenceNo, assignManualInwardNo } from '../utils/inwardNumber.js';
@@ -205,6 +205,11 @@ inwardRouter.post('/', async (c) => {
             signReceiptDateTime, fileReference,
             assignedTeam, assignedToEmail, assignmentInstructions, dueDate, remarks
         } = body;
+
+        // Every entry must go to a team — unassigned entries never reach any portal.
+        if (!isAssignableTeam(assignedTeam)) {
+            return c.json({ success: false, code: 'TEAM_REQUIRED', message: TEAM_REQUIRED_MESSAGE }, 400);
+        }
 
         const MANUAL_MEANS = ['Post', 'Hand Delivery', 'Courier'];
 
