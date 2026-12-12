@@ -395,13 +395,17 @@ function AdminPortal() {
 
     const loadData = async () => {
         setLoading(true);
+        // The full register (every entry, ~2 MB) is only needed in the background —
+        // duplicate warnings, bulk assign, chatbot lookups — so don't make the page
+        // wait for it. The visible list is the paginated loadFilteredEntries().
+        inwardAPI.getAll()
+            .then(res => setEntries(res.data.entries || []))
+            .catch(error => console.error('Error loading full register:', error));
         try {
-            const [entriesRes, statsRes] = await Promise.all([
-                inwardAPI.getAll(),
+            const [statsRes] = await Promise.all([
                 dashboardAPI.getStats(),
                 loadFilteredEntries()
             ]);
-            setEntries(entriesRes.data.entries || []);
             setStats(statsRes.data.stats || {});
         } catch (error) {
             console.error('Error loading data:', error);
@@ -1546,7 +1550,7 @@ function AdminPortal() {
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                         <h3 className="card-title">
                             <ClipboardList size={20} /> Inward Entries
-                            <span className="entry-count">({inwardTotal}{inwardTotal !== entries.length ? ` of ${entries.length}` : ''})</span>
+                            <span className="entry-count">({inwardTotal}{entries.length > 0 && inwardTotal !== entries.length ? ` of ${entries.length}` : ''})</span>
                         </h3>
                         <div style={{ display: 'flex', gap: '0.25rem', background: 'var(--bg-secondary)', borderRadius: '8px', padding: '3px' }}>
                             <button
@@ -1602,7 +1606,7 @@ function AdminPortal() {
                         <Loader2 size={40} className="spin" />
                         <p>Loading entries...</p>
                     </div>
-                ) : entries.length === 0 ? (
+                ) : filteredEntries.length === 0 && !dateFrom && !dateTo ? (
                     <div className="empty-state">
                         <Inbox size={48} />
                         <p>No entries found</p>

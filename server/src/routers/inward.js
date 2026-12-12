@@ -28,8 +28,10 @@ inwardRouter.get('/', async (c) => {
             where += " AND means IN ('Post', 'Hand Delivery', 'Courier')";
         }
         if (status && status !== 'all') {
-            where += ' AND assignment_status = ?';
-            params.push(status);
+            // One status, or several comma-separated ("Pending,In Progress")
+            const statuses = status.split(',').map(s => s.trim()).filter(Boolean);
+            where += ` AND assignment_status IN (${statuses.map(() => '?').join(', ')})`;
+            params.push(...statuses);
         }
         if (team && team !== 'all') {
             where += ` AND ${TEAM_MATCH_SQL}`;

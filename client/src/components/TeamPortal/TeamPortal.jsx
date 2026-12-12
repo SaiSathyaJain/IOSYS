@@ -253,11 +253,10 @@ function TeamPortal() {
     const loadData = async () => {
         setLoading(true);
         try {
-            const inwardRes = await inwardAPI.getAll({ team: selectedTeam || undefined });
-            const allAssigned = (inwardRes.data.entries || []).filter(e => e.assignedTeam);
-            const pending = allAssigned.filter(e =>
-                e.assignmentStatus === 'Pending' || e.assignmentStatus === 'In Progress'
-            );
+            // Ask the server for open entries only — loading the team's whole history
+            // (1,700+ rows) just to show the pending ones made every load take seconds.
+            const inwardRes = await inwardAPI.getAll({ team: selectedTeam || undefined, status: 'Pending,In Progress' });
+            const pending = (inwardRes.data.entries || []).filter(e => e.assignedTeam);
             setPendingInward(pending);
             if (selectedTeam) {
                 const statsRes = await dashboardAPI.getTeamStats(selectedTeam);
