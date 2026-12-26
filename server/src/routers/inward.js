@@ -2,9 +2,9 @@ import { Hono } from 'hono';
 import { toCamelCase } from '../utils/caseConverter.js';
 import { sendTeamPushNotifications } from '../services/webPush.js';
 import { notify, notifyMany, teamLink, adminEmail } from '../services/inAppNotify.js';
-import { ALL_TEAM, TEAM_MATCH_SQL, teamsFor, teamLabel, leadForEmail, isAssignableTeam, TEAM_REQUIRED_MESSAGE } from '../utils/teams.js';
+import { TEAMS, ALL_TEAM, TEAM_MATCH_SQL, teamsFor, teamLabel, leadForEmail, isAssignableTeam, TEAM_REQUIRED_MESSAGE } from '../utils/teams.js';
 import { verifyGoogleIdToken } from '../services/googleAuth.js';
-import { isReceiptTracked } from '../utils/receipt.js';
+import { isReceiptTracked, parseTeamReceipts } from '../utils/receipt.js';
 import { nextInwardNo, nextInwardSeq, nextSequenceNo, assignManualInwardNo } from '../utils/inwardNumber.js';
 import { isValidDay, istDaySql } from '../utils/dateRange.js';
 
@@ -120,15 +120,15 @@ inwardRouter.post('/deleted/:id/restore', async (c) => {
                 sign_receipt_datetime, file_reference, assigned_team, assigned_to_email,
                 assignment_instructions, assignment_date, assignment_status, due_date,
                 completion_date, remarks, lead_received_at, lead_received_by, lead_received_name,
-                created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                team_receipts, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).bind(
             deleted.inward_no, deleted.means, deleted.particulars_from_whom, deleted.subject,
             deleted.sign_receipt_datetime, deleted.file_reference, deleted.assigned_team, deleted.assigned_to_email,
             deleted.assignment_instructions, deleted.assignment_date, deleted.assignment_status, deleted.due_date,
             deleted.completion_date, deleted.remarks,
             deleted.lead_received_at ?? null, deleted.lead_received_by ?? null, deleted.lead_received_name ?? null,
-            deleted.created_at, deleted.updated_at
+            deleted.team_receipts ?? null, deleted.created_at, deleted.updated_at
         ).run();
 
         await c.env.DB.prepare('DELETE FROM inward_deleted WHERE id = ?').bind(id).run();
@@ -332,10 +332,13 @@ inwardRouter.put('/:id/assign', async (c) => {
         const assignmentDate = new Date().toISOString();
         const updatedAt = new Date().toISOString();
 
-        // A printout receipt only stands if the lead who confirmed it is still
-        // on one of the entry's teams; moving it elsewhere needs a fresh receipt.
-        const receivingLead = leadForEmail(existing.lead_received_by);
-        const keepReceipt = !!receivingLead && teamsFor(assignedTeam).includes(receivingLead.team);
+        // Printout receipts are per team: keep those of teams still on the entry
+        // (e.g. UPAS's receipt survives UPAS → All Team) and drop the rest, since a
+        // team the entry moved away from no longer holds it.
+        const droppedTeams = TEAMS.filter(t => !teamsFor(assignedTeam).includes(t));
+        const receiptsSql = droppedTeams.length
+            ? `team_receipts = json_remove(COALESCE(team_receipts, '{}'), ${droppedTeams.map(() => '?').join(', ')})`
+            : 'team_receipts = team_receipts';
 
         await c.env.DB.prepare(`
             UPDATE inward SET
@@ -344,14 +347,12 @@ inwardRouter.put('/:id/assign', async (c) => {
                 assigned_team = ?, assigned_to_email = ?,
                 assignment_instructions = ?, assignment_date = ?,
                 assignment_status = 'Pending', due_date = ?, updated_at = ?,
-                lead_received_at   = CASE WHEN ? THEN lead_received_at   ELSE NULL END,
-                lead_received_by   = CASE WHEN ? THEN lead_received_by   ELSE NULL END,
-                lead_received_name = CASE WHEN ? THEN lead_received_name ELSE NULL END
+                ${receiptsSql}
             WHERE id = ?
         `).bind(
             finalInwardNo, subject || null, assignedTeam, assignedToEmail, assignmentInstructions,
             assignmentDate, dueDate, updatedAt,
-            keepReceipt ? 1 : 0, keepReceipt ? 1 : 0, keepReceipt ? 1 : 0,
+            ...droppedTeams.map(t => `$.${t}`),
             id
         ).run();
 
@@ -437,11 +438,19 @@ inwardRouter.put('/:id/received', async (c) => {
             'INSERT INTO audit_log (action, actor, description, inward_no) VALUES (?, ?, ?, ?)'
         ).bind(action, lead.name, description, entry.inward_no).run();
 
-        if (received && !entry.lead_received_by) {
+        // Each team keeps its own receipt (team_receipts JSON), so on an "All Team"
+        // entry the UPAS and DPAS leads each confirm for their own team.
+        const teamPath = `$.${lead.team}`; // team names are fixed (UPAS / DPAS)
+        const existing = parseTeamReceipts(entry.team_receipts)[lead.team];
+
+        if (received && !existing) {
+            // Atomic: only writes if this team has no receipt yet, so two leads of the
+            // same team ticking at once can't overwrite each other.
             await c.env.DB.prepare(`
-                UPDATE inward SET lead_received_at = ?, lead_received_by = ?, lead_received_name = ?
-                WHERE id = ? AND lead_received_by IS NULL
-            `).bind(new Date().toISOString(), lead.email, lead.name, id).run();
+                UPDATE inward
+                SET team_receipts = json_set(COALESCE(team_receipts, '{}'), ?, json_object('at', ?, 'by', ?, 'name', ?))
+                WHERE id = ? AND json_extract(COALESCE(team_receipts, '{}'), ?) IS NULL
+            `).bind(teamPath, new Date().toISOString(), lead.email, lead.name, id, teamPath).run();
 
             await audit('ENTRY_RECEIVED', `${lead.name} (${lead.team} Team Lead) confirmed receiving the printout of ${entry.inward_no}`);
             await notify(c.env.DB, {
@@ -453,14 +462,14 @@ inwardRouter.put('/:id/received', async (c) => {
                 entryId: Number(id),
                 link: '/admin',
             });
-        } else if (!received && entry.lead_received_by) {
-            if (entry.lead_received_by !== lead.email) {
-                return c.json({ success: false, message: `Only ${entry.lead_received_name || 'the team lead who confirmed it'} can undo this receipt.` }, 403);
+        } else if (!received && existing) {
+            if (existing.by !== lead.email) {
+                return c.json({ success: false, message: `Only ${existing.name || 'the team lead who confirmed it'} can undo this receipt.` }, 403);
             }
             await c.env.DB.prepare(`
-                UPDATE inward SET lead_received_at = NULL, lead_received_by = NULL, lead_received_name = NULL
+                UPDATE inward SET team_receipts = json_remove(COALESCE(team_receipts, '{}'), ?)
                 WHERE id = ?
-            `).bind(id).run();
+            `).bind(teamPath, id).run();
 
             await audit('ENTRY_RECEIPT_UNDONE', `${lead.name} (${lead.team} Team Lead) withdrew the printout receipt for ${entry.inward_no}`);
         }
@@ -596,15 +605,15 @@ inwardRouter.delete('/:id', async (c) => {
                 sign_receipt_datetime, file_reference, assigned_team, assigned_to_email,
                 assignment_instructions, assignment_date, assignment_status, due_date,
                 completion_date, remarks, lead_received_at, lead_received_by, lead_received_name,
-                created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                team_receipts, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).bind(
             entry.id, entry.sequence_no, entry.inward_no, entry.means, entry.particulars_from_whom, entry.subject,
             entry.sign_receipt_datetime, entry.file_reference, entry.assigned_team, entry.assigned_to_email,
             entry.assignment_instructions, entry.assignment_date, entry.assignment_status, entry.due_date,
             entry.completion_date, entry.remarks,
             entry.lead_received_at ?? null, entry.lead_received_by ?? null, entry.lead_received_name ?? null,
-            entry.created_at, entry.updated_at
+            entry.team_receipts ?? null, entry.created_at, entry.updated_at
         ).run();
 
         await c.env.DB.prepare('DELETE FROM inward WHERE id = ?').bind(id).run();

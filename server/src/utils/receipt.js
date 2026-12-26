@@ -13,3 +13,16 @@ export function parseDbTime(value) {
 }
 
 export const isReceiptTracked = (createdAt) => parseDbTime(createdAt) >= RECEIPT_TRACKING_START;
+
+// team_receipts is a JSON object keyed by team, one receipt per team:
+//   {"UPAS": {"at": ISO, "by": email, "name": "Sri …"}, "DPAS": {…}}
+// An All Team entry is received separately by each team's lead.
+export function parseTeamReceipts(value) {
+    if (!value) return {};
+    try {
+        const r = typeof value === 'string' ? JSON.parse(value) : value;
+        return r && typeof r === 'object' && !Array.isArray(r) ? r : {};
+    } catch {
+        return {};
+    }
+}

@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS inward (
     lead_received_at TEXT,
     lead_received_by TEXT,
     lead_received_name TEXT,
+    team_receipts TEXT,          -- per-team printout receipts (JSON), see migrations/add_team_receipts.sql
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
@@ -45,6 +46,7 @@ CREATE TABLE IF NOT EXISTS inward_deleted (
     lead_received_at        TEXT,
     lead_received_by        TEXT,
     lead_received_name      TEXT,
+    team_receipts           TEXT,
     created_at              TEXT,
     updated_at              TEXT,
     deleted_at              TEXT DEFAULT CURRENT_TIMESTAMP,

@@ -17,3 +17,21 @@ export const isReceiptTracked = (entry) => parseDbTime(entry?.createdAt) >= RECE
 export const formatReceiptTime = (iso) => iso
     ? new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true })
     : '';
+
+// Receipts are kept per team (team_receipts JSON): {"UPAS": {at, by, name}, "DPAS": {…}}.
+// An "All Team" entry is received separately by each team's lead.
+export function receiptsOf(entry) {
+    const v = entry?.teamReceipts;
+    if (!v) return {};
+    try {
+        const r = typeof v === 'string' ? JSON.parse(v) : v;
+        return r && typeof r === 'object' && !Array.isArray(r) ? r : {};
+    } catch {
+        return {};
+    }
+}
+
+// The teams that each need to receive the entry's printout.
+export const receiptTeams = (entry) => entry?.assignedTeam === 'All Team'
+    ? ['UPAS', 'DPAS']
+    : entry?.assignedTeam ? [entry.assignedTeam] : [];

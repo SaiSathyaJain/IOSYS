@@ -3,8 +3,20 @@
  * admin portal and the team portals so both downloads look the same.
  */
 import { toExcelSerial } from './xlsx.js';
+import { isReceiptTracked, formatReceiptTime, receiptsOf, receiptTeams } from './printoutReceipt.js';
 
 const text = (v) => (v === null || v === undefined ? '' : String(v).trim());
+
+// One line per team, e.g. "UPAS: Sri X, 26 Dec 2026, 10:15 am" / "DPAS: Not yet received".
+// Blank for entries from before receipt tracking began.
+function printoutReceived(e) {
+    if (!isReceiptTracked(e)) return '';
+    const receipts = receiptsOf(e);
+    return receiptTeams(e).map(team => {
+        const r = receipts[team];
+        return `${team}: ${r ? `${r.name}, ${formatReceiptTime(r.at)}` : 'Not yet received'}`;
+    }).join('\n');
+}
 
 export function inwardSheet(entries, name = 'Inward') {
     const columns = [
@@ -22,8 +34,7 @@ export function inwardSheet(entries, name = 'Inward') {
         { header: 'File Reference',       width: 18 },
         { header: 'Instructions',         width: 30, wrap: true },
         { header: 'Remarks',              width: 30, wrap: true },
-        { header: 'Printout Received By', width: 24 },
-        { header: 'Printout Received At', width: 19, type: 'datetime' },
+        { header: 'Printout Received',    width: 44, wrap: true },
     ];
     const rows = entries.map((e, i) => [
         i + 1,
@@ -40,8 +51,7 @@ export function inwardSheet(entries, name = 'Inward') {
         text(e.fileReference),
         text(e.assignmentInstructions),
         text(e.remarks),
-        text(e.leadReceivedName),
-        toExcelSerial(e.leadReceivedAt),
+        printoutReceived(e),
     ]);
     return { name, columns, rows };
 }

@@ -14,7 +14,7 @@ import {
 import ChatBot from '../ChatBot/ChatBot';
 import NotificationBell from '../NotificationBell/NotificationBell';
 import { showToast } from '../Toast/toastBus';
-import { isReceiptTracked, formatReceiptTime } from '../../utils/printoutReceipt';
+import { isReceiptTracked, formatReceiptTime, receiptsOf, receiptTeams } from '../../utils/printoutReceipt';
 import { downloadXlsx } from '../../utils/xlsx';
 import { inwardSheet, localDateStamp } from '../../utils/registerExport';
 import './AdminPortal.css';
@@ -1795,19 +1795,22 @@ function AdminPortal() {
                                                 )}
                                             </div>
                                             {/* Printout receipt — confirmed by the team lead in the team portal */}
-                                            {entry.assignedTeam && isReceiptTracked(entry) && (
-                                                entry.leadReceivedAt ? (
-                                                    <div className="ic-receipt ic-receipt--received">
+                                            {/* One line per team: an "All Team" entry is received by each team's lead separately */}
+                                            {entry.assignedTeam && isReceiptTracked(entry) && receiptTeams(entry).map(team => {
+                                                const r = receiptsOf(entry)[team];
+                                                const prefix = entry.assignedTeam === 'All Team' ? `${team}: ` : '';
+                                                return r ? (
+                                                    <div key={team} className="ic-receipt ic-receipt--received">
                                                         <Check size={12} />
-                                                        <span>Printout received by <strong>{entry.leadReceivedName}</strong> · {formatReceiptTime(entry.leadReceivedAt)}</span>
+                                                        <span>{prefix}Printout received by <strong>{r.name}</strong> · {formatReceiptTime(r.at)}</span>
                                                     </div>
                                                 ) : (
-                                                    <div className="ic-receipt">
+                                                    <div key={team} className="ic-receipt">
                                                         <Clock size={12} />
-                                                        <span>Printout not yet received by the team lead</span>
+                                                        <span>{prefix}Printout not yet received by the team lead</span>
                                                     </div>
-                                                )
-                                            )}
+                                                );
+                                            })}
                                         </motion.div>
                                     );
                                 });
@@ -1963,9 +1966,13 @@ function AdminPortal() {
                                         {isReceiptTracked(selectedEntry) && (
                                             <div className="detail-item">
                                                 <label>Printout Received</label>
-                                                <span>{selectedEntry.leadReceivedAt
-                                                    ? `By ${selectedEntry.leadReceivedName} on ${formatReceiptTime(selectedEntry.leadReceivedAt)}`
-                                                    : 'Not yet confirmed by the team lead'}</span>
+                                                <span>{receiptTeams(selectedEntry).map(team => {
+                                                    const r = receiptsOf(selectedEntry)[team];
+                                                    const prefix = selectedEntry.assignedTeam === 'All Team' ? `${team}: ` : '';
+                                                    return <div key={team}>{prefix}{r
+                                                        ? `By ${r.name} on ${formatReceiptTime(r.at)}`
+                                                        : 'Not yet confirmed by the team lead'}</div>;
+                                                })}</span>
                                             </div>
                                         )}
                                     </>
