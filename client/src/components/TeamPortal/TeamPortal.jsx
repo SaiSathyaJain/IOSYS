@@ -14,6 +14,8 @@ import ChatBot from '../ChatBot/ChatBot';
 import NotificationBell from '../NotificationBell/NotificationBell';
 import { showToast } from '../Toast/toastBus';
 import { isReceiptTracked } from '../../utils/printoutReceipt';
+import { downloadXlsx } from '../../utils/xlsx';
+import { inwardSheet, outwardSheet, localDateStamp } from '../../utils/registerExport';
 import './TeamPortal.css';
 
 const TEAM_MAP = { 'upas': 'UPAS', 'dpas': 'DPAS' };
@@ -94,6 +96,7 @@ function TeamPortal() {
     const [completedSearch, setCompletedSearch] = useState('');
     // One date filter shared by every list in the portal ('' = all dates)
     const [filterDate, setFilterDate] = useState('');
+    const [exportBusy, setExportBusy] = useState(false);
     const [outwardPage, setOutwardPage] = useState(1);
     const OUTWARD_PAGE_SIZE = 20;
     const [showDetailsModal, setShowDetailsModal] = useState(false);
@@ -637,6 +640,36 @@ function TeamPortal() {
         </div>
     );
 
+    // Excel download: the team's inward entries (every status) and its outward
+    // entries, one sheet each. Follows the portal's date filter when one is set.
+    const handleExport = async () => {
+        setExportBusy(true);
+        try {
+            const date = filterDate || undefined;
+            const [inRes, outRes] = await Promise.all([
+                inwardAPI.getAll({ team: selectedTeam || undefined, date }),
+                outwardAPI.getAll({ team: selectedTeam || undefined, date }),
+            ]);
+            const inward = inRes.data.entries || [];
+            // Outward comes newest-first; list it oldest-first like the inward sheet
+            const outward = [...(outRes.data.entries || [])].reverse();
+            if (inward.length === 0 && outward.length === 0) {
+                showToast(filterDate ? `No entries on ${filterDateLabel} to download.` : 'No entries to download.', 'warning');
+                return;
+            }
+            const who = selectedTeam || 'All_Teams';
+            await downloadXlsx(
+                `${who}_Register_${filterDate || `All_${localDateStamp()}`}.xlsx`,
+                [inwardSheet(inward, 'Inward'), outwardSheet(outward, 'Outward')]
+            );
+            showToast(`Downloaded ${inward.length} inward and ${outward.length} outward entries.`, 'success');
+        } catch (error) {
+            showToast('Could not download the Excel file: ' + (error.response?.data?.message || error.message), 'error');
+        } finally {
+            setExportBusy(false);
+        }
+    };
+
     // Empty-state text for the inward lists, mentioning whichever filters are active
     const emptyInwardText = (search, fallback) => {
         if (filterDate) return search ? `No matches on ${filterDateLabel}.` : `No entries on ${filterDateLabel}.`;
@@ -718,7 +751,12 @@ function TeamPortal() {
                                 <ShieldCheck size={14} /> Team Lead Sign-in
                             </button>
                         )}
-                        <button className="tp-export-btn"><Download size={14} /> Export</button>
+                        <button className="tp-export-btn" onClick={handleExport} disabled={exportBusy}
+                            title={filterDate
+                                ? `Download this team's inward and outward entries for ${filterDateLabel} as an Excel (.xlsx) file`
+                                : "Download all of this team's inward and outward entries as an Excel (.xlsx) file (pick a date to limit it)"}>
+                            {exportBusy ? <Loader2 size={14} className="spin" /> : <Download size={14} />} Export Excel
+                        </button>
                         {!pushEnabled && 'Notification' in window && Notification.permission !== 'denied' && (
                             <button className="tp-export-btn" onClick={registerPush} title="Enable push notifications" style={{ gap: '0.35rem' }}>
                                 🔔 Enable Notifications

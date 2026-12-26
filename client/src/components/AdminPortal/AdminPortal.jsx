@@ -9,12 +9,14 @@ import {
     Inbox, Plus, ClipboardList, Check, X, Search, Filter,
     Clock, CheckCircle2, AlertCircle, Calendar, Mail, User,
     FileText, RefreshCw, Eye, Edit3, ArrowDownToLine, Loader2, Download,
-    Sun, Moon, ArrowLeft, Printer, Sparkles, Trash2, RotateCcw
+    Sun, Moon, ArrowLeft, Printer, Sparkles, Trash2, RotateCcw, FileSpreadsheet
 } from 'lucide-react';
 import ChatBot from '../ChatBot/ChatBot';
 import NotificationBell from '../NotificationBell/NotificationBell';
 import { showToast } from '../Toast/toastBus';
 import { isReceiptTracked, formatReceiptTime } from '../../utils/printoutReceipt';
+import { downloadXlsx } from '../../utils/xlsx';
+import { inwardSheet, localDateStamp } from '../../utils/registerExport';
 import './AdminPortal.css';
 
 const ADMIN_EMAIL = 'coeofficeinward@sssihl.edu.in';
@@ -87,6 +89,7 @@ function AdminPortal() {
     // Set when the admin tries to save without a team; the message clears itself
     // once a team is chosen (it only shows while assignedTeam is still empty).
     const [teamError, setTeamError] = useState(false);
+    const [excelBusy, setExcelBusy] = useState(false);
     const [smartFillLoading, setSmartFillLoading] = useState(false);
     const [smartFillResult, setSmartFillResult] = useState(null);
     const [notesEntries, setNotesEntries] = useState([]);
@@ -636,16 +639,24 @@ function AdminPortal() {
         try {
             const res = await aiAPI.extract(subject);
             const fields = res.data.fields || {};
+            // A team the admin already picked always wins over the AI's guess — the AI
+            // only ever suggests UPAS or DPAS, so it used to turn "All Team" into UPAS.
+            const chosenTeam = formData.assignedTeam;
+            const fillTeam = !!fields.assignedTeam && !chosenTeam;
             const filled = [];
+            if (fillTeam)        filled.push('Team');
+            if (fields.dueDate)  filled.push('Due Date');
+            if (fields.remarks)  filled.push('Remarks');
             setFormData(prev => {
                 const next = { ...prev };
                 // Don't overwrite subject — user already typed it
-                if (fields.assignedTeam) { next.assignedTeam = fields.assignedTeam; next.assignedToEmail = TEAM_EMAILS[fields.assignedTeam] || ''; filled.push('Team'); }
-                if (fields.dueDate)      { next.dueDate = fields.dueDate;            filled.push('Due Date'); }
-                if (fields.remarks)      { next.remarks = fields.remarks;            filled.push('Remarks'); }
+                if (fillTeam && !prev.assignedTeam) { next.assignedTeam = fields.assignedTeam; next.assignedToEmail = TEAM_EMAILS[fields.assignedTeam] || ''; }
+                if (fields.dueDate)  next.dueDate = fields.dueDate;
+                if (fields.remarks)  next.remarks = fields.remarks;
                 return next;
             });
-            setSmartFillResult(filled.length > 0 ? `✓ Filled: ${filled.join(', ')}` : 'Could not determine team or due date from subject.');
+            const keptNote = chosenTeam ? ` (kept your team: ${chosenTeam})` : '';
+            setSmartFillResult(filled.length > 0 ? `✓ Filled: ${filled.join(', ')}${keptNote}` : `Could not determine team or due date from subject.${keptNote}`);
         } catch (err) {
             setSmartFillResult('Error: ' + (err.response?.data?.message || err.message));
         } finally {
@@ -665,8 +676,9 @@ function AdminPortal() {
                 particularsFromWhom: fields.particularsFromWhom || prev.particularsFromWhom,
                 subject:             fields.subject             || prev.subject,
                 means:               fields.means              || prev.means,
-                assignedTeam:        fields.assignedTeam        || prev.assignedTeam,
-                assignedToEmail:     fields.assignedTeam ? (TEAM_EMAILS[fields.assignedTeam] || '') : prev.assignedToEmail,
+                // Keep a team the admin already chose (e.g. All Team); AI only fills an empty one
+                assignedTeam:        prev.assignedTeam || fields.assignedTeam || '',
+                assignedToEmail:     prev.assignedTeam ? prev.assignedToEmail : (fields.assignedTeam ? (TEAM_EMAILS[fields.assignedTeam] || '') : prev.assignedToEmail),
                 dueDate:             fields.dueDate             || prev.dueDate,
                 remarks:             fields.remarks             || prev.remarks,
             }));
@@ -1017,6 +1029,32 @@ function AdminPortal() {
     }
 
     const isAdmin = adminUser?.role === 'admin' || adminUser?.email === ADMIN_EMAIL;
+
+    // Excel download of the register. Follows the same From/To dates and All/Manual
+    // tab as the list; with no dates selected it downloads the whole register.
+    const handleExcelDownload = async () => {
+        setExcelBusy(true);
+        try {
+            const manualOnly = inwardTab === 'manual';
+            const res = await inwardAPI.getAll({
+                dateFrom: dateFrom || undefined,
+                dateTo: dateTo || undefined,
+                manualOnly: manualOnly ? '1' : undefined,
+            });
+            const list = res.data.entries || [];
+            if (list.length === 0) { showToast('No entries to download for the selected dates.', 'warning'); return; }
+            const range = dateFrom || dateTo ? `${dateFrom || 'start'}_to_${dateTo || localDateStamp()}` : 'All';
+            await downloadXlsx(
+                `Inward_Register_${manualOnly ? 'Manual_' : ''}${range}.xlsx`,
+                [inwardSheet(list, manualOnly ? 'Inward (Manual)' : 'Inward Register')]
+            );
+            showToast(`Downloaded ${list.length} entries as Excel.`, 'success');
+        } catch (error) {
+            showToast('Could not download the Excel file: ' + (error.response?.data?.message || error.message), 'error');
+        } finally {
+            setExcelBusy(false);
+        }
+    };
 
     // Print uses the register's own From/To dates (and All/Manual tab), so it prints
     // exactly what the list shows. No dates selected → today. Only "To" → that day.
@@ -1595,6 +1633,10 @@ function AdminPortal() {
                                 </button>
                             )}
                         </div>
+                        <button className="btn btn-secondary ap-nav-action-btn" onClick={handleExcelDownload} disabled={excelBusy}
+                            title={dateFrom || dateTo ? 'Download the entries for the selected dates as an Excel (.xlsx) file' : 'Download the whole register as an Excel (.xlsx) file (choose From/To to limit the dates)'}>
+                            {excelBusy ? <Loader2 size={15} className="spin" /> : <FileSpreadsheet size={15} />} Excel
+                        </button>
                         <button className="btn btn-secondary ap-nav-action-btn" onClick={handlePrint}
                             title={dateFrom || dateTo ? 'Print the entries for the selected dates' : "Print today's entries (choose From/To to print other dates)"}>
                             <Printer size={15} /> Print

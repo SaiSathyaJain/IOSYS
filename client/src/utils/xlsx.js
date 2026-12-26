@@ -6,8 +6,8 @@
  * available (stored/uncompressed otherwise — still a valid file).
  *
  * Usage:
- *   await downloadXlsx('Report.xlsx', 'Sheet name', columns, rows)
- *   columns: [{ header, width?, type?: 'string' | 'number' | 'date' | 'datetime' }]
+ *   await downloadXlsx('Report.xlsx', [{ name: 'Sheet name', columns, rows }, ...])
+ *   columns: [{ header, width?, wrap?, type?: 'string' | 'number' | 'date' | 'datetime' }]
  *   rows:    arrays of cell values; for date/datetime columns pass an Excel
  *            serial number (see toExcelSerial) or null for an empty cell.
  */
@@ -185,30 +185,43 @@ export function toExcelSerial(value) {
     return (ms + IST_OFFSET_MS) / 86400000 + EXCEL_EPOCH_DAYS;
 }
 
-export async function downloadXlsx(filename, sheetName, columns, rows) {
-    const safeSheet = esc(String(sheetName).replace(/[\\/?*[\]:]/g, ' ').slice(0, 31) || 'Sheet1');
-    const lastRef = `$A$1:$${colName(columns.length - 1)}$${rows.length + 1}`;
+/**
+ * Build and download a workbook.
+ * sheets: [{ name, columns, rows }] — one worksheet each, in order.
+ */
+export async function downloadXlsx(filename, sheets) {
+    const names = new Set();
+    const prepared = sheets.map((sheet, i) => {
+        // Sheet names: max 31 chars, no \ / ? * [ ] :, unique
+        let name = String(sheet.name || `Sheet${i + 1}`).replace(/[\\/?*[\]:]/g, ' ').slice(0, 31).trim() || `Sheet${i + 1}`;
+        while (names.has(name.toLowerCase())) name = `${name.slice(0, 28)} ${i + 1}`;
+        names.add(name.toLowerCase());
+        return { ...sheet, name, n: i + 1 };
+    });
+
+    const quoteName = (name) => `'${esc(name).replace(/'/g, "''")}'`;
     const files = [
         ['[Content_Types].xml', `${XML_HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">`
             + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
             + '<Default Extension="xml" ContentType="application/xml"/>'
             + '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
-            + '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+            + prepared.map(s => `<Override PartName="/xl/worksheets/sheet${s.n}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')
             + '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
             + '</Types>'],
         ['_rels/.rels', `${XML_HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`
             + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
             + '</Relationships>'],
         ['xl/workbook.xml', `${XML_HEAD}<workbook xmlns="${NS}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">`
-            + `<sheets><sheet name="${safeSheet}" sheetId="1" r:id="rId1"/></sheets>`
-            + `<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${safeSheet.replace(/'/g, "''")}'!${lastRef}</definedName></definedNames>`
+            + `<sheets>${prepared.map(s => `<sheet name="${esc(s.name)}" sheetId="${s.n}" r:id="rId${s.n}"/>`).join('')}</sheets>`
+            + `<definedNames>${prepared.map(s =>
+                `<definedName name="_xlnm._FilterDatabase" localSheetId="${s.n - 1}" hidden="1">${quoteName(s.name)}!$A$1:$${colName(s.columns.length - 1)}$${s.rows.length + 1}</definedName>`).join('')}</definedNames>`
             + '</workbook>'],
         ['xl/_rels/workbook.xml.rels', `${XML_HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`
-            + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
-            + '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+            + prepared.map(s => `<Relationship Id="rId${s.n}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${s.n}.xml"/>`).join('')
+            + `<Relationship Id="rId${prepared.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>`
             + '</Relationships>'],
         ['xl/styles.xml', STYLES],
-        ['xl/worksheets/sheet1.xml', sheetXml(columns, rows)],
+        ...prepared.map(s => [`xl/worksheets/sheet${s.n}.xml`, sheetXml(s.columns, s.rows)]),
     ].map(([name, xml]) => ({ name, data: enc.encode(xml) }));
 
     const blob = await buildZip(files);
