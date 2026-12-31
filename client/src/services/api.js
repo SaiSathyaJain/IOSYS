@@ -21,6 +21,8 @@ export const inwardAPI = {
     // credential = team lead's Google ID token; the server verifies it
     // dates = { receivedOn, documentDate } ('YYYY-MM-DD'), required when marking received
     markReceived: (id, credential, received = true, dates = {}) => api.put(`/inward/${id}/received`, { credential, received, ...dates }),
+    // items = [{ id, documentDate }]; returns { received: [entries], failed: [{ id, inwardNo, message }] }
+    markReceivedBulk: (credential, items) => api.put('/inward/received/bulk', { credential, items }),
     delete: (id) => api.delete(`/inward/${id}`)
 };
 

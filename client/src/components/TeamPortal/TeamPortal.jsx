@@ -51,6 +51,9 @@ function loadStoredLead() {
 // IST calendar day ('YYYY-MM-DD') of a stored UTC timestamp. Values without a
 // zone ("2026-12-07 03:15:00") are UTC, as SQLite stores them. Must agree with
 // the server's date filter (server/src/utils/dateRange.js).
+// Matches the server's limit for one "mark received" request
+const BULK_RECEIPT_LIMIT = 100;
+
 const istDay = (value) => {
     if (!value) return '';
     const s = String(value);
@@ -129,8 +132,11 @@ function TeamPortal() {
     const [teamLead, setTeamLead] = useState(loadStoredLead);
     const [showLeadSignIn, setShowLeadSignIn] = useState(false);
     const [receiptBusyId, setReceiptBusyId] = useState(null);
-    // "Mark received" dialog: { entry, documentDate } while open
+    // "Mark received" dialog, for one entry or several:
+    // { entries, dates: { [id]: 'YYYY-MM-DD' }, applyAll, errors: { [id]: message } }
     const [receiptForm, setReceiptForm] = useState(null);
+    // Entries ticked for "mark selected received"
+    const [receiptSelection, setReceiptSelection] = useState(() => new Set());
     const portalLeads = TEAM_LEADS[selectedTeam] || [];
     const portalLead = portalLeads[0] || null;
     // "A", "A or B", "A, B or C" — every lead of this portal's team
@@ -173,22 +179,74 @@ function TeamPortal() {
         setSelectedInwardEntry(prev => (prev && prev.id === updated.id ? updated : prev));
     };
 
-    // Marking received asks for the date written on the document. The received
-    // date is always today; the server sets it (receivedOn is sent only so an
-    // older worker, which required it, still accepts the request).
-    const openReceiptForm = (entry) => {
+    // Marking received asks for the date written on each document. The received
+    // date is always today; the server sets it.
+    const openReceiptForm = (entries) => {
         if (!isLeadSignedIn) { setShowLeadSignIn(true); return; }
-        setReceiptForm({ entry, documentDate: '' });
+        if (!entries.length) return;
+        if (entries.length > BULK_RECEIPT_LIMIT) {
+            showToast(`You can mark up to ${BULK_RECEIPT_LIMIT} entries at a time. Please select fewer.`, 'warning');
+            return;
+        }
+        setReceiptForm({ entries, dates: {}, applyAll: '', errors: {} });
     };
 
-    const handleReceipt = async (entry, received, dates) => {
+    const toggleReceiptSelection = (id) => setReceiptSelection(prev => {
+        const next = new Set(prev);
+        if (next.has(id)) next.delete(id); else next.add(id);
+        return next;
+    });
+
+    // Saves every entry in the dialog in one request. Entries the server couldn't
+    // mark stay in the dialog with the reason; the rest leave the list.
+    const submitReceiptForm = async () => {
+        const { entries, dates } = receiptForm;
+        const ids = entries.map(e => e.id);
+        setReceiptBusyId(ids.length === 1 ? ids[0] : 'bulk');
+        try {
+            const res = await inwardAPI.markReceivedBulk(teamLead.credential, entries.map(e => ({ id: e.id, documentDate: dates[e.id] })));
+            const { received = [], failed = [] } = res.data;
+            received.forEach(replaceInwardEntry);
+            setReceiptSelection(prev => {
+                const next = new Set(prev);
+                received.forEach(e => next.delete(e.id));
+                return next;
+            });
+            if (received.length) {
+                showToast(received.length === 1 ? `${received[0].inwardNo} marked as received` : `${received.length} entries marked as received`, 'success');
+            }
+            if (failed.length) {
+                const failedIds = new Set(failed.map(f => f.id));
+                setReceiptForm(f => ({
+                    ...f,
+                    entries: f.entries.filter(e => failedIds.has(e.id)),
+                    errors: Object.fromEntries(failed.map(x => [x.id, x.message])),
+                }));
+                showToast(`${failed.length} ${failed.length === 1 ? 'entry' : 'entries'} could not be marked — see the reasons in the window.`, 'error');
+            } else {
+                setReceiptForm(null);
+            }
+        } catch (error) {
+            const data = error.response?.data;
+            if (data?.code === 'SIGNIN_REQUIRED') {
+                setReceiptForm(null);
+                signOutLead();
+                setShowLeadSignIn(true);
+            }
+            showToast(data?.message || 'Could not update receipt: ' + error.message, 'error');
+        } finally {
+            setReceiptBusyId(null);
+        }
+    };
+
+    // Used for Undo; marking received goes through the dialog (submitReceiptForm).
+    const handleReceipt = async (entry, received) => {
         if (!isLeadSignedIn) { setShowLeadSignIn(true); return; }
         if (!received && !window.confirm(`Undo the receipt for ${entry.inwardNo}? It will show as not received again.`)) return;
         setReceiptBusyId(entry.id);
         try {
-            const res = await inwardAPI.markReceived(entry.id, teamLead.credential, received, dates);
+            const res = await inwardAPI.markReceived(entry.id, teamLead.credential, received);
             replaceInwardEntry(res.data.entry);
-            if (received) setReceiptForm(null);
             showToast(received ? `${entry.inwardNo} marked as received` : `Receipt undone for ${entry.inwardNo}`, 'success');
         } catch (error) {
             const data = error.response?.data;
@@ -206,6 +264,16 @@ function TeamPortal() {
     // entry UPAS's tick doesn't mark it received for DPAS (and vice versa).
     const teamReceipt = (entry) => receiptsOf(entry)[selectedTeam] || null;
 
+    // Entries the signed-in lead can still mark received for this team
+    const canMarkReceived = (entry) => isLeadSignedIn && isReceiptTracked(entry) && !teamReceipt(entry);
+
+    // Checkbox on each card the lead can mark received
+    const renderReceiptCheckbox = (entry) => !canMarkReceived(entry) ? null : (
+        <input type="checkbox" className="tp-receipt-check" checked={receiptSelection.has(entry.id)}
+            onChange={() => toggleReceiptSelection(entry.id)} aria-label={`Select ${entry.inwardNo} to mark received`}
+            title="Select to mark received together with others"/>
+    );
+
     // Received / Not received chip shown on every assigned entry
     // Entries created before receipt tracking began show neither chip nor button.
     const renderReceiptChip = (entry) => {
@@ -222,7 +290,7 @@ function TeamPortal() {
         const busy = receiptBusyId === entry.id;
         const r = teamReceipt(entry);
         if (!r) {
-            return <button className="tp-ac-btn received" disabled={busy} onClick={() => openReceiptForm(entry)}>{busy ? 'SAVING…' : '✓ MARK RECEIVED'}</button>;
+            return <button className="tp-ac-btn received" disabled={busy} onClick={() => openReceiptForm([entry])}>{busy ? 'SAVING…' : '✓ MARK RECEIVED'}</button>;
         }
         if (r.by === teamLead.email) {
             return <button className="tp-ac-btn undo" disabled={busy} onClick={() => handleReceipt(entry, false)}>{busy ? 'SAVING…' : 'UNDO RECEIVED'}</button>;
@@ -698,6 +766,32 @@ function TeamPortal() {
     const datedOverdueCount = datedPending.filter(e => isOverdue(e.dueDate)).length;
     const displayedPending = getFilteredPending().slice(0, showLimit);
     const totalFiltered   = getFilteredPending().length;
+
+    // "Select all / Mark selected received" bar above the pending lists, for the
+    // signed-in lead. Covers every pending entry matching the current filters,
+    // not only the ones loaded on screen.
+    const renderReceiptBulkBar = () => {
+        const receivable = getFilteredPending().filter(canMarkReceived);
+        if (!receivable.length) return null;
+        const chosen = receivable.filter(e => receiptSelection.has(e.id));
+        const allChosen = chosen.length === receivable.length;
+        return (
+            <div className="tp-bulk-bar">
+                <label className="tp-bulk-all">
+                    <input type="checkbox" checked={allChosen}
+                        onChange={() => setReceiptSelection(allChosen ? new Set() : new Set(receivable.map(e => e.id)))}/>
+                    Select all not received ({receivable.length})
+                </label>
+                {chosen.length > 0 && <span className="tp-bulk-count">{chosen.length} selected</span>}
+                <div className="tp-bulk-actions">
+                    {chosen.length > 0 && <button className="tp-ac-btn undo" onClick={() => setReceiptSelection(new Set())}>CLEAR</button>}
+                    <button className="tp-ac-btn received" disabled={!chosen.length || receiptBusyId === 'bulk'} onClick={() => openReceiptForm(chosen)}>
+                        ✓ MARK {chosen.length > 1 ? `${chosen.length} ` : ''}SELECTED RECEIVED
+                    </button>
+                </div>
+            </div>
+        );
+    };
     const completionRate  = teamStats?.totalAssigned > 0
         ? ((teamStats.completed || 0) / teamStats.totalAssigned * 100).toFixed(1)
         : '0.0';
@@ -916,11 +1010,14 @@ function TeamPortal() {
                         ) : displayedPending.length === 0 ? (
                             <div className="tp-center-state"><CheckCircle2 size={32} style={{opacity:0.3}}/><p>{emptyInwardText(pendingSearch, `No ${pendingFilter !== 'all' ? pendingFilter : 'pending'} assignments.`)}</p></div>
                         ) : (
+                            <>
+                            {renderReceiptBulkBar()}
                             <motion.div className="tp-assign-list" variants={{ animate: { transition: { staggerChildren: 0.05 } } }} initial="initial" animate="animate">
                                 {displayedPending.map(entry => (
                                     <motion.div key={entry.id} className={`tp-assign-card${isOverdue(entry.dueDate)?' overdue':isDueSoon(entry.dueDate)?' due-soon':''}`} variants={{ initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0, transition: { duration: 0.16 } } }}>
                                         <div className="tp-ac-row">
                                             <div className="tp-ac-badges">
+                                                {renderReceiptCheckbox(entry)}
                                                 <span className="tp-inward-no">{entry.inwardNo}</span>
                                                 <span className="tp-team-chip">{entry.assignedTeam}</span>
                                                 {renderReceiptChip(entry)}
@@ -949,6 +1046,7 @@ function TeamPortal() {
                                     </button>
                                 )}
                             </motion.div>
+                            </>
                         )}
                     </motion.div>
                 )}
@@ -1118,11 +1216,14 @@ function TeamPortal() {
                                     <p>{emptyInwardText(pendingSearch, `No ${pendingFilter !== 'all' ? pendingFilter : 'pending'} assignments.`)}</p>
                                 </div>
                             ) : (
+                                <>
+                                {renderReceiptBulkBar()}
                                 <div className="tp-assign-list">
                                     {displayedPending.map(entry => (
                                         <div key={entry.id} className={`tp-assign-card${isOverdue(entry.dueDate)?' overdue':isDueSoon(entry.dueDate)?' due-soon':''}`}>
                                             <div className="tp-ac-row">
                                                 <div className="tp-ac-badges">
+                                                    {renderReceiptCheckbox(entry)}
                                                     <span className="tp-inward-no">{entry.inwardNo}</span>
                                                     <span className="tp-team-chip">{entry.assignedTeam}</span>
                                                     {renderReceiptChip(entry)}
@@ -1155,6 +1256,7 @@ function TeamPortal() {
                                         </button>
                                     )}
                                 </div>
+                                </>
                             )}
                         </div>
 
@@ -1588,7 +1690,7 @@ function TeamPortal() {
                         </div>
                         <div className="modal-footer">
                             {isLeadSignedIn && isReceiptTracked(selectedInwardEntry) && !teamReceipt(selectedInwardEntry) && (
-                                <button className="btn btn-secondary" disabled={receiptBusyId === selectedInwardEntry.id} onClick={() => { setShowInwardModal(false); openReceiptForm(selectedInwardEntry); }}><Check size={16}/> Mark Received</button>
+                                <button className="btn btn-secondary" disabled={receiptBusyId === selectedInwardEntry.id} onClick={() => { setShowInwardModal(false); openReceiptForm([selectedInwardEntry]); }}><Check size={16}/> Mark Received</button>
                             )}
                             <button className="btn btn-primary" onClick={() => { setShowInwardModal(false); handleProcess(selectedInwardEntry); }}><ArrowRight size={16}/> Forward</button>
                             <button className="btn btn-secondary" onClick={() => setShowInwardModal(false)}>Close</button>
@@ -1599,36 +1701,61 @@ function TeamPortal() {
 
             {/* Team Lead Sign-in Modal */}
             {receiptForm && (() => {
-                const { entry, documentDate } = receiptForm;
+                const { entries, dates, applyAll, errors } = receiptForm;
                 const today = istDay(new Date().toISOString());
-                const busy = receiptBusyId === entry.id;
-                const ready = !!documentDate;
+                const busy = receiptBusyId !== null;
+                const single = entries.length === 1;
+                const filled = entries.filter(e => dates[e.id]).length;
+                const ready = filled === entries.length;
                 const close = () => { if (!busy) setReceiptForm(null); };
-                const set = (field) => (e) => setReceiptForm(f => ({ ...f, [field]: e.target.value }));
+                const setDate = (id, value) => setReceiptForm(f => ({ ...f, dates: { ...f.dates, [id]: value } }));
+                const applyToAll = () => setReceiptForm(f => ({ ...f, dates: Object.fromEntries(f.entries.map(e => [e.id, f.applyAll])) }));
                 return (
                     <div className="modal-overlay" onClick={close}>
-                        <div className="modal" style={{maxWidth: 440}} onClick={e => e.stopPropagation()}>
+                        <div className="modal" style={{maxWidth: single ? 440 : 600}} onClick={e => e.stopPropagation()}>
                             <div className="modal-header">
-                                <h3><Check size={20}/> Mark Printout Received</h3>
+                                <h3><Check size={20}/> {single ? 'Mark Printout Received' : `Mark ${entries.length} Printouts Received`}</h3>
                                 <button className="btn-close" onClick={close} disabled={busy}><X size={20}/></button>
                             </div>
-                            <form onSubmit={e => { e.preventDefault(); if (ready && !busy) handleReceipt(entry, true, { receivedOn: today, documentDate }); }}>
+                            <form onSubmit={e => { e.preventDefault(); if (ready && !busy) submitReceiptForm(); }}>
                                 <div className="modal-body">
-                                    <p className="tp-lead-signin-text"><strong>{entry.inwardNo}</strong>{entry.subject ? ` — ${entry.subject}` : ''}</p>
                                     <div className="form-group">
                                         <label className="form-label" htmlFor="receipt-received-on">Date received</label>
                                         <input id="receipt-received-on" type="text" className="form-input tp-outward-no-preview" readOnly disabled
                                             value={`${formatDay(today)} (today)`} title="Recorded automatically as the day you mark it received"/>
                                     </div>
-                                    <div className="form-group">
-                                        <label className="form-label" htmlFor="receipt-document-date">Date mentioned on the document *</label>
-                                        <input id="receipt-document-date" type="date" className="form-input" required autoFocus
-                                            value={documentDate} max={today} onChange={set('documentDate')}/>
+                                    {!single && (
+                                        <div className="form-group">
+                                            <label className="form-label" htmlFor="receipt-apply-all">Same document date for all (optional)</label>
+                                            <div className="tp-receipt-apply">
+                                                <input id="receipt-apply-all" type="date" className="form-input" max={today} value={applyAll}
+                                                    onChange={e => setReceiptForm(f => ({ ...f, applyAll: e.target.value }))}/>
+                                                <button type="button" className="btn btn-secondary" disabled={!applyAll || busy} onClick={applyToAll}>Apply to all</button>
+                                            </div>
+                                            <p className="tp-receipt-hint">Or enter each document's own date below. You can change any of them after applying.</p>
+                                        </div>
+                                    )}
+                                    <label className="form-label">{single ? 'Date mentioned on the document *' : `Date mentioned on each document * (${filled} of ${entries.length} entered)`}</label>
+                                    <div className={`tp-receipt-rows${single ? ' single' : ''}`}>
+                                        {entries.map((e, i) => (
+                                            <div key={e.id} className={`tp-receipt-row${errors[e.id] ? ' has-error' : ''}`}>
+                                                <div className="tp-receipt-row-info">
+                                                    <strong>{e.inwardNo}</strong>
+                                                    {e.subject && <span title={e.subject}>{e.subject}</span>}
+                                                    {errors[e.id] && <em>{errors[e.id]}</em>}
+                                                </div>
+                                                <input type="date" className="form-input" required max={today} autoFocus={i === 0}
+                                                    aria-label={`Date on the document for ${e.inwardNo}`}
+                                                    value={dates[e.id] || ''} onChange={ev => setDate(e.id, ev.target.value)}/>
+                                            </div>
+                                        ))}
                                     </div>
                                 </div>
                                 <div className="modal-footer">
                                     <button type="button" className="btn btn-secondary" onClick={close} disabled={busy}>Cancel</button>
-                                    <button type="submit" className="btn btn-primary" disabled={!ready || busy}><Check size={16}/> {busy ? 'Saving…' : 'Confirm Received'}</button>
+                                    <button type="submit" className="btn btn-primary" disabled={!ready || busy}>
+                                        <Check size={16}/> {busy ? 'Saving…' : single ? 'Confirm Received' : `Confirm ${entries.length} Received`}
+                                    </button>
                                 </div>
                             </form>
                         </div>

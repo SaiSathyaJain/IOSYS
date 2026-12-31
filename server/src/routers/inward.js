@@ -496,6 +496,118 @@ inwardRouter.put('/:id/received', async (c) => {
     }
 });
 
+// Team lead marks several entries' printouts received in one go.
+// Body: { credential, items: [{ id, documentDate: 'YYYY-MM-DD' }, ...] }
+// Same rules as the single route: received date is today (IST), each entry needs
+// the date on its document. Valid entries are saved together; entries that can't
+// be marked (wrong team, already received, bad date…) come back in `failed`.
+const BULK_RECEIPT_LIMIT = 100;
+inwardRouter.put('/received/bulk', async (c) => {
+    try {
+        const { credential, items } = await c.req.json();
+
+        const identity = await verifyGoogleIdToken(credential, c.env);
+        if (!identity) {
+            return c.json({ success: false, code: 'SIGNIN_REQUIRED', message: 'Team lead sign-in has expired. Please sign in again.' }, 401);
+        }
+        const lead = leadForEmail(identity.email);
+        if (!lead) {
+            return c.json({ success: false, message: 'Only team leads can mark entries as received.' }, 403);
+        }
+        if (!Array.isArray(items) || items.length === 0) {
+            return c.json({ success: false, message: 'Select at least one entry.' }, 400);
+        }
+        if (items.length > BULK_RECEIPT_LIMIT) {
+            return c.json({ success: false, message: `You can mark up to ${BULK_RECEIPT_LIMIT} entries at a time.` }, 400);
+        }
+
+        const wanted = new Map();
+        for (const item of items) {
+            const id = Number(item?.id);
+            if (Number.isInteger(id) && id > 0) wanted.set(id, item.documentDate);
+        }
+        const ids = [...wanted.keys()];
+        if (ids.length === 0) {
+            return c.json({ success: false, message: 'Select at least one entry.' }, 400);
+        }
+        const { results: rows = [] } = await c.env.DB.prepare(
+            `SELECT * FROM inward WHERE id IN (${ids.map(() => '?').join(', ')})`
+        ).bind(...ids).all();
+        const byId = new Map(rows.map(r => [r.id, r]));
+
+        const receivedOn = istDayOf(Date.now());
+        const at = new Date().toISOString();
+        const teamPath = `$.${lead.team}`;
+        const failed = [];
+        const ok = [];
+
+        for (const id of ids) {
+            const entry = byId.get(id);
+            const documentDate = wanted.get(id);
+            const fail = (message) => failed.push({ id, inwardNo: entry?.inward_no || `#${id}`, message });
+            if (!entry) { fail('Entry not found'); continue; }
+            if (!entry.assigned_team || !teamsFor(entry.assigned_team).includes(lead.team)) { fail(`Not assigned to the ${lead.team} team`); continue; }
+            if (!isReceiptTracked(entry.created_at)) { fail('Created before printout receipts started (7 Dec 2026)'); continue; }
+            const existing = parseTeamReceipts(entry.team_receipts)[lead.team];
+            if (existing) { fail(`Already received by ${existing.name || 'the team lead'}`); continue; }
+            if (!isRealDay(documentDate)) { fail('Document date missing or invalid'); continue; }
+            if (documentDate > receivedOn) { fail('Document date is in the future'); continue; }
+            ok.push({ entry, documentDate });
+        }
+
+        let saved = [];
+        // One batch = one transaction. Each update only writes if the team still has
+        // no receipt, so a lead ticking the same entry elsewhere can't be overwritten.
+        if (ok.length) {
+            const stmts = ok.map(({ entry, documentDate }) => c.env.DB.prepare(`
+                UPDATE inward
+                SET team_receipts = json_set(COALESCE(team_receipts, '{}'), ?,
+                    json_object('at', ?, 'by', ?, 'name', ?, 'receivedOn', ?, 'documentDate', ?))
+                WHERE id = ? AND json_extract(COALESCE(team_receipts, '{}'), ?) IS NULL
+            `).bind(teamPath, at, lead.email, lead.name, receivedOn, documentDate, entry.id, teamPath));
+            const results = await c.env.DB.batch(stmts);
+
+            saved = ok.filter((_, i) => {
+                if ((results[i]?.meta?.changes ?? 1) > 0) return true;
+                failed.push({ id: ok[i].entry.id, inwardNo: ok[i].entry.inward_no, message: 'Already received' });
+                return false;
+            });
+
+            if (saved.length) {
+                await c.env.DB.batch(saved.map(({ entry, documentDate }) => c.env.DB.prepare(
+                    'INSERT INTO audit_log (action, actor, description, inward_no) VALUES (?, ?, ?, ?)'
+                ).bind('ENTRY_RECEIVED', lead.name,
+                    `${lead.name} (${lead.team} Team Lead) confirmed receiving the printout of ${entry.inward_no} on ${dmy(receivedOn)} (document dated ${dmy(documentDate)})`,
+                    entry.inward_no)));
+
+                // One admin notification for the whole batch rather than one per entry.
+                const nos = saved.map(s => s.entry.inward_no);
+                await notify(c.env.DB, {
+                    type: 'STATUS',
+                    title: saved.length === 1 ? `${nos[0]} printout received` : `${saved.length} printouts received by ${lead.team}`,
+                    body: `${lead.name} (${lead.team} Team Lead) received on ${dmy(receivedOn)}: ${nos.slice(0, 10).join(', ')}${nos.length > 10 ? ` and ${nos.length - 10} more` : ''}`,
+                    recipientEmail: adminEmail(c.env),
+                    inwardNo: saved.length === 1 ? nos[0] : null,
+                    entryId: saved.length === 1 ? saved[0].entry.id : null,
+                    link: '/admin',
+                });
+            }
+        }
+
+        let updated = [];
+        if (saved.length) {
+            const savedIds = saved.map(s => s.entry.id);
+            const { results = [] } = await c.env.DB.prepare(
+                `SELECT * FROM inward WHERE id IN (${savedIds.map(() => '?').join(', ')})`
+            ).bind(...savedIds).all();
+            updated = results.map(toCamelCase);
+        }
+        return c.json({ success: true, received: updated, failed });
+    } catch (error) {
+        return c.json({ success: false, message: error.message }, 500);
+    }
+});
+
 // Update remarks
 inwardRouter.put('/:id/remarks', async (c) => {
     try {

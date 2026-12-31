@@ -1033,3 +1033,36 @@
 
 .tp-lead-signin-text { font-size: 0.875rem; line-height: 1.55; margin: 0 0 1rem; }
 .tp-lead-signin-btn { display: flex; justify-content: center; padding-bottom: 0.25rem; }
+
+/* ── Mark several printouts received at once ── */
+.tp-receipt-check { width: 15px; height: 15px; margin: 0 0.15rem 0 0; cursor: pointer; accent-color: #2563eb; flex-shrink: 0; }
+.tp-bulk-bar {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.9rem;
+    margin: 0 0 0.75rem; padding: 0.5rem 0.75rem; border-radius: 10px;
+    background: rgba(37,99,235,0.06); border: 1px solid rgba(37,99,235,0.18);
+    font-size: 0.8rem;
+}
+.tp-bulk-all { display: inline-flex; align-items: center; gap: 0.4rem; cursor: pointer; font-weight: 600; }
+.tp-bulk-all input { width: 15px; height: 15px; accent-color: #2563eb; cursor: pointer; }
+.tp-bulk-count { color: #2563eb; font-weight: 700; }
+.tp-bulk-actions { margin-left: auto; display: flex; gap: 0.75rem; }
+.tp-app.dark .tp-bulk-bar { background: rgba(96,165,250,0.08); border-color: rgba(96,165,250,0.22); }
+.tp-app.dark .tp-bulk-count { color: #60a5fa; }
+
+.tp-receipt-apply { display: flex; gap: 0.5rem; align-items: center; }
+.tp-receipt-apply .form-input { flex: 1; }
+.tp-receipt-apply .btn { white-space: nowrap; }
+.tp-receipt-hint { font-size: 0.75rem; opacity: 0.7; margin: 0.35rem 0 0; }
+.tp-receipt-rows { max-height: 45vh; overflow-y: auto; display: flex; flex-direction: column; gap: 0.4rem; margin-top: 0.35rem; }
+.tp-receipt-row {
+    display: flex; align-items: center; gap: 0.75rem;
+    padding: 0.45rem 0.6rem; border-radius: 8px; border: 1px solid rgba(0,0,0,0.08);
+}
+.tp-receipt-rows.single .tp-receipt-row { border: none; padding: 0; }
+.tp-receipt-row-info { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 0.8rem; }
+.tp-receipt-row-info span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.75; }
+.tp-receipt-row-info em { font-style: normal; color: #dc2626; font-size: 0.74rem; }
+.tp-receipt-row .form-input { width: 160px; flex-shrink: 0; }
+.tp-receipt-row.has-error { border-color: rgba(220,38,38,0.45); background: rgba(220,38,38,0.05); }
+.tp-app.dark .tp-receipt-row { border-color: rgba(255,255,255,0.1); }
+.tp-app.dark .tp-receipt-row-info em { color: #f87171; }
