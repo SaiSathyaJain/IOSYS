@@ -13,7 +13,7 @@ import {
 import ChatBot from '../ChatBot/ChatBot';
 import NotificationBell from '../NotificationBell/NotificationBell';
 import { showToast } from '../Toast/toastBus';
-import { isReceiptTracked, receiptsOf } from '../../utils/printoutReceipt';
+import { isReceiptTracked, receiptsOf, receiptSummary } from '../../utils/printoutReceipt';
 import { downloadXlsx } from '../../utils/xlsx';
 import { inwardSheet, outwardSheet, localDateStamp } from '../../utils/registerExport';
 import './TeamPortal.css';
@@ -57,10 +57,6 @@ const istDay = (value) => {
     const t = Date.parse(/[zZ]$|[+-]\d{2}:?\d{2}$/.test(s) ? s : s.replace(' ', 'T') + 'Z');
     return isNaN(t) ? '' : new Date(t + 330 * 60000).toISOString().slice(0, 10);
 };
-
-const formatReceiptTime = (iso) => iso
-    ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-    : '';
 
 function TeamPortal() {
     const { teamSlug } = useParams();
@@ -133,6 +129,8 @@ function TeamPortal() {
     const [teamLead, setTeamLead] = useState(loadStoredLead);
     const [showLeadSignIn, setShowLeadSignIn] = useState(false);
     const [receiptBusyId, setReceiptBusyId] = useState(null);
+    // "Mark received" dialog: { entry, receivedOn, documentDate } while open
+    const [receiptForm, setReceiptForm] = useState(null);
     const portalLeads = TEAM_LEADS[selectedTeam] || [];
     const portalLead = portalLeads[0] || null;
     // "A", "A or B", "A, B or C" — every lead of this portal's team
@@ -175,13 +173,21 @@ function TeamPortal() {
         setSelectedInwardEntry(prev => (prev && prev.id === updated.id ? updated : prev));
     };
 
-    const handleReceipt = async (entry, received) => {
+    // Marking received first asks for the day the printout arrived (default today)
+    // and the date written on the document.
+    const openReceiptForm = (entry) => {
+        if (!isLeadSignedIn) { setShowLeadSignIn(true); return; }
+        setReceiptForm({ entry, receivedOn: istDay(new Date().toISOString()), documentDate: '' });
+    };
+
+    const handleReceipt = async (entry, received, dates) => {
         if (!isLeadSignedIn) { setShowLeadSignIn(true); return; }
         if (!received && !window.confirm(`Undo the receipt for ${entry.inwardNo}? It will show as not received again.`)) return;
         setReceiptBusyId(entry.id);
         try {
-            const res = await inwardAPI.markReceived(entry.id, teamLead.credential, received);
+            const res = await inwardAPI.markReceived(entry.id, teamLead.credential, received, dates);
             replaceInwardEntry(res.data.entry);
+            if (received) setReceiptForm(null);
             showToast(received ? `${entry.inwardNo} marked as received` : `Receipt undone for ${entry.inwardNo}`, 'success');
         } catch (error) {
             const data = error.response?.data;
@@ -205,7 +211,7 @@ function TeamPortal() {
         if (!isReceiptTracked(entry)) return null;
         const r = teamReceipt(entry);
         return r
-        ? <span className="tp-receipt-chip received" title={`Printout received by ${r.name} on ${formatReceiptTime(r.at)}`}><Check size={10}/> RECEIVED</span>
+        ? <span className="tp-receipt-chip received" title={`Printout received by ${r.name} on ${receiptSummary(r)}`}><Check size={10}/> RECEIVED</span>
         : <span className="tp-receipt-chip" title="The team lead has not yet confirmed receiving the printout">NOT RECEIVED</span>;
     };
 
@@ -215,7 +221,7 @@ function TeamPortal() {
         const busy = receiptBusyId === entry.id;
         const r = teamReceipt(entry);
         if (!r) {
-            return <button className="tp-ac-btn received" disabled={busy} onClick={() => handleReceipt(entry, true)}>{busy ? 'SAVING…' : '✓ MARK RECEIVED'}</button>;
+            return <button className="tp-ac-btn received" disabled={busy} onClick={() => openReceiptForm(entry)}>{busy ? 'SAVING…' : '✓ MARK RECEIVED'}</button>;
         }
         if (r.by === teamLead.email) {
             return <button className="tp-ac-btn undo" disabled={busy} onClick={() => handleReceipt(entry, false)}>{busy ? 'SAVING…' : 'UNDO RECEIVED'}</button>;
@@ -1575,13 +1581,13 @@ function TeamPortal() {
                                 {selectedInwardEntry.assignmentInstructions && <div className="detail-item full"><label>Instructions</label><span>{selectedInwardEntry.assignmentInstructions}</span></div>}
                                 {selectedInwardEntry.remarks && <div className="detail-item full"><label>Remarks</label><span>{selectedInwardEntry.remarks}</span></div>}
                                 {isReceiptTracked(selectedInwardEntry) && <div className="detail-item full"><label>Printout Received</label><span>{teamReceipt(selectedInwardEntry)
-                                    ? `Received by ${teamReceipt(selectedInwardEntry).name} on ${formatReceiptTime(teamReceipt(selectedInwardEntry).at)}`
+                                    ? `Received by ${teamReceipt(selectedInwardEntry).name} on ${receiptSummary(teamReceipt(selectedInwardEntry))}`
                                     : 'Not yet confirmed by the team lead'}</span></div>}
                             </div>
                         </div>
                         <div className="modal-footer">
                             {isLeadSignedIn && isReceiptTracked(selectedInwardEntry) && !teamReceipt(selectedInwardEntry) && (
-                                <button className="btn btn-secondary" disabled={receiptBusyId === selectedInwardEntry.id} onClick={() => handleReceipt(selectedInwardEntry, true)}><Check size={16}/> Mark Received</button>
+                                <button className="btn btn-secondary" disabled={receiptBusyId === selectedInwardEntry.id} onClick={() => { setShowInwardModal(false); openReceiptForm(selectedInwardEntry); }}><Check size={16}/> Mark Received</button>
                             )}
                             <button className="btn btn-primary" onClick={() => { setShowInwardModal(false); handleProcess(selectedInwardEntry); }}><ArrowRight size={16}/> Forward</button>
                             <button className="btn btn-secondary" onClick={() => setShowInwardModal(false)}>Close</button>
@@ -1591,6 +1597,44 @@ function TeamPortal() {
             )}
 
             {/* Team Lead Sign-in Modal */}
+            {receiptForm && (() => {
+                const { entry, receivedOn, documentDate } = receiptForm;
+                const today = istDay(new Date().toISOString());
+                const busy = receiptBusyId === entry.id;
+                const ready = !!receivedOn && !!documentDate;
+                const close = () => { if (!busy) setReceiptForm(null); };
+                const set = (field) => (e) => setReceiptForm(f => ({ ...f, [field]: e.target.value }));
+                return (
+                    <div className="modal-overlay" onClick={close}>
+                        <div className="modal" style={{maxWidth: 440}} onClick={e => e.stopPropagation()}>
+                            <div className="modal-header">
+                                <h3><Check size={20}/> Mark Printout Received</h3>
+                                <button className="btn-close" onClick={close} disabled={busy}><X size={20}/></button>
+                            </div>
+                            <form onSubmit={e => { e.preventDefault(); if (ready && !busy) handleReceipt(entry, true, { receivedOn, documentDate }); }}>
+                                <div className="modal-body">
+                                    <p className="tp-lead-signin-text"><strong>{entry.inwardNo}</strong>{entry.subject ? ` — ${entry.subject}` : ''}</p>
+                                    <div className="form-group">
+                                        <label className="form-label" htmlFor="receipt-received-on">Date you received the printout *</label>
+                                        <input id="receipt-received-on" type="date" className="form-input" required
+                                            value={receivedOn} min={istDay(entry.createdAt) || undefined} max={today} onChange={set('receivedOn')}/>
+                                    </div>
+                                    <div className="form-group">
+                                        <label className="form-label" htmlFor="receipt-document-date">Date mentioned on the document *</label>
+                                        <input id="receipt-document-date" type="date" className="form-input" required autoFocus
+                                            value={documentDate} max={today} onChange={set('documentDate')}/>
+                                    </div>
+                                </div>
+                                <div className="modal-footer">
+                                    <button type="button" className="btn btn-secondary" onClick={close} disabled={busy}>Cancel</button>
+                                    <button type="submit" className="btn btn-primary" disabled={!ready || busy}><Check size={16}/> {busy ? 'Saving…' : 'Confirm Received'}</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                );
+            })()}
+
             {showLeadSignIn && (
                 <div className="modal-overlay" onClick={() => setShowLeadSignIn(false)}>
                     <div className="modal" style={{maxWidth: 440}} onClick={e => e.stopPropagation()}>

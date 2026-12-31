@@ -3,18 +3,19 @@
  * admin portal and the team portals so both downloads look the same.
  */
 import { toExcelSerial } from './xlsx.js';
-import { isReceiptTracked, formatReceiptTime, receiptsOf, receiptTeams } from './printoutReceipt.js';
+import { isReceiptTracked, receiptSummary, receiptsOf, receiptTeams } from './printoutReceipt.js';
 
 const text = (v) => (v === null || v === undefined ? '' : String(v).trim());
 
-// One line per team, e.g. "UPAS: Sri X, 26 Dec 2026, 10:15 am" / "DPAS: Not yet received".
+// One line per team, e.g. "UPAS: Sri X, received 31 Dec 2026 · document dated 28 Dec 2026"
+// or "DPAS: Not yet received".
 // Blank for entries from before receipt tracking began.
 function printoutReceived(e) {
     if (!isReceiptTracked(e)) return '';
     const receipts = receiptsOf(e);
     return receiptTeams(e).map(team => {
         const r = receipts[team];
-        return `${team}: ${r ? `${r.name}, ${formatReceiptTime(r.at)}` : 'Not yet received'}`;
+        return `${team}: ${r ? `${r.name}, received ${receiptSummary(r)}` : 'Not yet received'}`;
     }).join('\n');
 }
 

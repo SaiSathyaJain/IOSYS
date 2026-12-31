@@ -4,9 +4,9 @@ import { sendTeamPushNotifications } from '../services/webPush.js';
 import { notify, notifyMany, teamLink, adminEmail } from '../services/inAppNotify.js';
 import { TEAMS, ALL_TEAM, TEAM_MATCH_SQL, teamsFor, teamLabel, leadForEmail, isAssignableTeam, TEAM_REQUIRED_MESSAGE } from '../utils/teams.js';
 import { verifyGoogleIdToken } from '../services/googleAuth.js';
-import { isReceiptTracked, parseTeamReceipts } from '../utils/receipt.js';
+import { isReceiptTracked, parseTeamReceipts, parseDbTime } from '../utils/receipt.js';
 import { nextInwardNo, nextInwardSeq, nextSequenceNo, assignManualInwardNo } from '../utils/inwardNumber.js';
-import { isValidDay, istDaySql } from '../utils/dateRange.js';
+import { isValidDay, isRealDay, istDayOf, dmy, istDaySql } from '../utils/dateRange.js';
 
 const TEAM_SLUG = { 'UPAS': 'upas', 'DPAS': 'dpas' };
 
@@ -408,11 +408,12 @@ inwardRouter.put('/:id/assign', async (c) => {
 // Team lead confirms (or withdraws) that their team received the entry's printout.
 // Who is acting comes from a Google sign-in verified with Google, never from the
 // request body, so only the configured team leads can record a receipt.
-// Body: { credential: <Google ID token>, received: true | false }
+// Body: { credential: <Google ID token>, received: true | false,
+//         receivedOn: 'YYYY-MM-DD', documentDate: 'YYYY-MM-DD' }  (both dates required when received)
 inwardRouter.put('/:id/received', async (c) => {
     try {
         const id = c.req.param('id');
-        const { credential, received = true } = await c.req.json();
+        const { credential, received = true, receivedOn, documentDate } = await c.req.json();
 
         const identity = await verifyGoogleIdToken(credential, c.env);
         if (!identity) {
@@ -434,6 +435,23 @@ inwardRouter.put('/:id/received', async (c) => {
             return c.json({ success: false, message: `${entry.inward_no} was created before 7 Dec 2026, 9:00 AM, when printout receipts started, so it can't be marked as received.` }, 400);
         }
 
+        // Marking received needs the day the printout reached the lead and the date
+        // written on the document. Neither can be in the future, and the printout
+        // can't have been received before the entry existed.
+        if (received) {
+            const todayIst = istDayOf(Date.now());
+            const createdIst = istDayOf(parseDbTime(entry.created_at));
+            if (!isRealDay(receivedOn) || !isRealDay(documentDate)) {
+                return c.json({ success: false, code: 'DATES_REQUIRED', message: 'Enter the date you received the printout and the date on the document. If you just updated the page, refresh it (Ctrl+Shift+R).' }, 400);
+            }
+            if (receivedOn > todayIst || documentDate > todayIst) {
+                return c.json({ success: false, message: 'Dates cannot be in the future.' }, 400);
+            }
+            if (createdIst && receivedOn < createdIst) {
+                return c.json({ success: false, message: `${entry.inward_no} was entered on ${dmy(createdIst)}, so its printout can't have been received before that.` }, 400);
+            }
+        }
+
         const audit = (action, description) => c.env.DB.prepare(
             'INSERT INTO audit_log (action, actor, description, inward_no) VALUES (?, ?, ?, ?)'
         ).bind(action, lead.name, description, entry.inward_no).run();
@@ -448,15 +466,16 @@ inwardRouter.put('/:id/received', async (c) => {
             // same team ticking at once can't overwrite each other.
             await c.env.DB.prepare(`
                 UPDATE inward
-                SET team_receipts = json_set(COALESCE(team_receipts, '{}'), ?, json_object('at', ?, 'by', ?, 'name', ?))
+                SET team_receipts = json_set(COALESCE(team_receipts, '{}'), ?,
+                    json_object('at', ?, 'by', ?, 'name', ?, 'receivedOn', ?, 'documentDate', ?))
                 WHERE id = ? AND json_extract(COALESCE(team_receipts, '{}'), ?) IS NULL
-            `).bind(teamPath, new Date().toISOString(), lead.email, lead.name, id, teamPath).run();
+            `).bind(teamPath, new Date().toISOString(), lead.email, lead.name, receivedOn, documentDate, id, teamPath).run();
 
-            await audit('ENTRY_RECEIVED', `${lead.name} (${lead.team} Team Lead) confirmed receiving the printout of ${entry.inward_no}`);
+            await audit('ENTRY_RECEIVED', `${lead.name} (${lead.team} Team Lead) confirmed receiving the printout of ${entry.inward_no} on ${dmy(receivedOn)} (document dated ${dmy(documentDate)})`);
             await notify(c.env.DB, {
                 type: 'STATUS',
                 title: `${entry.inward_no} printout received`,
-                body: `${lead.name} (${lead.team} Team Lead) confirmed receipt: ${entry.subject || 'no subject'}`,
+                body: `${lead.name} (${lead.team} Team Lead) received it on ${dmy(receivedOn)}, document dated ${dmy(documentDate)}: ${entry.subject || 'no subject'}`,
                 recipientEmail: adminEmail(c.env),
                 inwardNo: entry.inward_no,
                 entryId: Number(id),

@@ -35,3 +35,15 @@ export function receiptsOf(entry) {
 export const receiptTeams = (entry) => entry?.assignedTeam === 'All Team'
     ? ['UPAS', 'DPAS']
     : entry?.assignedTeam ? [entry.assignedTeam] : [];
+
+// 'YYYY-MM-DD' -> '28 Dec 2026'
+export const formatDay = (day) => day
+    ? new Date(day + 'T00:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+    : '';
+
+// When the printout was received and the date on the document, e.g.
+// "31 Dec 2026 · document dated 28 Dec 2026". Receipts recorded before the two
+// dates were asked for fall back to the time the lead ticked it.
+export const receiptSummary = (r) => !r ? '' :
+    (r.receivedOn ? formatDay(r.receivedOn) : formatReceiptTime(r.at))
+    + (r.documentDate ? ` · document dated ${formatDay(r.documentDate)}` : '');

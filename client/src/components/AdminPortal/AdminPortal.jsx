@@ -14,7 +14,7 @@ import {
 import ChatBot from '../ChatBot/ChatBot';
 import NotificationBell from '../NotificationBell/NotificationBell';
 import { showToast } from '../Toast/toastBus';
-import { isReceiptTracked, formatReceiptTime, receiptsOf, receiptTeams } from '../../utils/printoutReceipt';
+import { isReceiptTracked, receiptsOf, receiptTeams, receiptSummary } from '../../utils/printoutReceipt';
 import { downloadXlsx } from '../../utils/xlsx';
 import { inwardSheet, localDateStamp } from '../../utils/registerExport';
 import './AdminPortal.css';
@@ -1802,7 +1802,7 @@ function AdminPortal() {
                                                 return r ? (
                                                     <div key={team} className="ic-receipt ic-receipt--received">
                                                         <Check size={12} />
-                                                        <span>{prefix}Printout received by <strong>{r.name}</strong> · {formatReceiptTime(r.at)}</span>
+                                                        <span>{prefix}Printout received by <strong>{r.name}</strong> on {receiptSummary(r)}</span>
                                                     </div>
                                                 ) : (
                                                     <div key={team} className="ic-receipt">
@@ -1970,7 +1970,7 @@ function AdminPortal() {
                                                     const r = receiptsOf(selectedEntry)[team];
                                                     const prefix = selectedEntry.assignedTeam === 'All Team' ? `${team}: ` : '';
                                                     return <div key={team}>{prefix}{r
-                                                        ? `By ${r.name} on ${formatReceiptTime(r.at)}`
+                                                        ? `By ${r.name} on ${receiptSummary(r)}`
                                                         : 'Not yet confirmed by the team lead'}</div>;
                                                 })}</span>
                                             </div>
