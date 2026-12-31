@@ -13,7 +13,7 @@ import {
 import ChatBot from '../ChatBot/ChatBot';
 import NotificationBell from '../NotificationBell/NotificationBell';
 import { showToast } from '../Toast/toastBus';
-import { isReceiptTracked, receiptsOf, receiptSummary } from '../../utils/printoutReceipt';
+import { isReceiptTracked, receiptsOf, receiptSummary, formatDay } from '../../utils/printoutReceipt';
 import { downloadXlsx } from '../../utils/xlsx';
 import { inwardSheet, outwardSheet, localDateStamp } from '../../utils/registerExport';
 import './TeamPortal.css';
@@ -129,7 +129,7 @@ function TeamPortal() {
     const [teamLead, setTeamLead] = useState(loadStoredLead);
     const [showLeadSignIn, setShowLeadSignIn] = useState(false);
     const [receiptBusyId, setReceiptBusyId] = useState(null);
-    // "Mark received" dialog: { entry, receivedOn, documentDate } while open
+    // "Mark received" dialog: { entry, documentDate } while open
     const [receiptForm, setReceiptForm] = useState(null);
     const portalLeads = TEAM_LEADS[selectedTeam] || [];
     const portalLead = portalLeads[0] || null;
@@ -173,11 +173,12 @@ function TeamPortal() {
         setSelectedInwardEntry(prev => (prev && prev.id === updated.id ? updated : prev));
     };
 
-    // Marking received first asks for the day the printout arrived (default today)
-    // and the date written on the document.
+    // Marking received asks for the date written on the document. The received
+    // date is always today; the server sets it (receivedOn is sent only so an
+    // older worker, which required it, still accepts the request).
     const openReceiptForm = (entry) => {
         if (!isLeadSignedIn) { setShowLeadSignIn(true); return; }
-        setReceiptForm({ entry, receivedOn: istDay(new Date().toISOString()), documentDate: '' });
+        setReceiptForm({ entry, documentDate: '' });
     };
 
     const handleReceipt = async (entry, received, dates) => {
@@ -1598,10 +1599,10 @@ function TeamPortal() {
 
             {/* Team Lead Sign-in Modal */}
             {receiptForm && (() => {
-                const { entry, receivedOn, documentDate } = receiptForm;
+                const { entry, documentDate } = receiptForm;
                 const today = istDay(new Date().toISOString());
                 const busy = receiptBusyId === entry.id;
-                const ready = !!receivedOn && !!documentDate;
+                const ready = !!documentDate;
                 const close = () => { if (!busy) setReceiptForm(null); };
                 const set = (field) => (e) => setReceiptForm(f => ({ ...f, [field]: e.target.value }));
                 return (
@@ -1611,13 +1612,13 @@ function TeamPortal() {
                                 <h3><Check size={20}/> Mark Printout Received</h3>
                                 <button className="btn-close" onClick={close} disabled={busy}><X size={20}/></button>
                             </div>
-                            <form onSubmit={e => { e.preventDefault(); if (ready && !busy) handleReceipt(entry, true, { receivedOn, documentDate }); }}>
+                            <form onSubmit={e => { e.preventDefault(); if (ready && !busy) handleReceipt(entry, true, { receivedOn: today, documentDate }); }}>
                                 <div className="modal-body">
                                     <p className="tp-lead-signin-text"><strong>{entry.inwardNo}</strong>{entry.subject ? ` — ${entry.subject}` : ''}</p>
                                     <div className="form-group">
-                                        <label className="form-label" htmlFor="receipt-received-on">Date you received the printout *</label>
-                                        <input id="receipt-received-on" type="date" className="form-input" required
-                                            value={receivedOn} min={istDay(entry.createdAt) || undefined} max={today} onChange={set('receivedOn')}/>
+                                        <label className="form-label" htmlFor="receipt-received-on">Date received</label>
+                                        <input id="receipt-received-on" type="text" className="form-input tp-outward-no-preview" readOnly disabled
+                                            value={`${formatDay(today)} (today)`} title="Recorded automatically as the day you mark it received"/>
                                     </div>
                                     <div className="form-group">
                                         <label className="form-label" htmlFor="receipt-document-date">Date mentioned on the document *</label>

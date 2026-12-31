@@ -4,7 +4,7 @@ import { sendTeamPushNotifications } from '../services/webPush.js';
 import { notify, notifyMany, teamLink, adminEmail } from '../services/inAppNotify.js';
 import { TEAMS, ALL_TEAM, TEAM_MATCH_SQL, teamsFor, teamLabel, leadForEmail, isAssignableTeam, TEAM_REQUIRED_MESSAGE } from '../utils/teams.js';
 import { verifyGoogleIdToken } from '../services/googleAuth.js';
-import { isReceiptTracked, parseTeamReceipts, parseDbTime } from '../utils/receipt.js';
+import { isReceiptTracked, parseTeamReceipts } from '../utils/receipt.js';
 import { nextInwardNo, nextInwardSeq, nextSequenceNo, assignManualInwardNo } from '../utils/inwardNumber.js';
 import { isValidDay, isRealDay, istDayOf, dmy, istDaySql } from '../utils/dateRange.js';
 
@@ -409,11 +409,12 @@ inwardRouter.put('/:id/assign', async (c) => {
 // Who is acting comes from a Google sign-in verified with Google, never from the
 // request body, so only the configured team leads can record a receipt.
 // Body: { credential: <Google ID token>, received: true | false,
-//         receivedOn: 'YYYY-MM-DD', documentDate: 'YYYY-MM-DD' }  (both dates required when received)
+//         documentDate: 'YYYY-MM-DD' }  (required when received)
+// The received date is always the day the lead marks it (IST), set here, never taken from the request.
 inwardRouter.put('/:id/received', async (c) => {
     try {
         const id = c.req.param('id');
-        const { credential, received = true, receivedOn, documentDate } = await c.req.json();
+        const { credential, received = true, documentDate } = await c.req.json();
 
         const identity = await verifyGoogleIdToken(credential, c.env);
         if (!identity) {
@@ -435,20 +436,15 @@ inwardRouter.put('/:id/received', async (c) => {
             return c.json({ success: false, message: `${entry.inward_no} was created before 7 Dec 2026, 9:00 AM, when printout receipts started, so it can't be marked as received.` }, 400);
         }
 
-        // Marking received needs the day the printout reached the lead and the date
-        // written on the document. Neither can be in the future, and the printout
-        // can't have been received before the entry existed.
+        // Marking received records today (IST) as the received date and needs the
+        // date written on the document, which can't be in the future.
+        const receivedOn = istDayOf(Date.now());
         if (received) {
-            const todayIst = istDayOf(Date.now());
-            const createdIst = istDayOf(parseDbTime(entry.created_at));
-            if (!isRealDay(receivedOn) || !isRealDay(documentDate)) {
-                return c.json({ success: false, code: 'DATES_REQUIRED', message: 'Enter the date you received the printout and the date on the document. If you just updated the page, refresh it (Ctrl+Shift+R).' }, 400);
+            if (!isRealDay(documentDate)) {
+                return c.json({ success: false, code: 'DATES_REQUIRED', message: 'Enter the date mentioned on the document. If you just updated the page, refresh it (Ctrl+Shift+R).' }, 400);
             }
-            if (receivedOn > todayIst || documentDate > todayIst) {
-                return c.json({ success: false, message: 'Dates cannot be in the future.' }, 400);
-            }
-            if (createdIst && receivedOn < createdIst) {
-                return c.json({ success: false, message: `${entry.inward_no} was entered on ${dmy(createdIst)}, so its printout can't have been received before that.` }, 400);
+            if (documentDate > receivedOn) {
+                return c.json({ success: false, message: 'The document date cannot be in the future.' }, 400);
             }
         }
 
