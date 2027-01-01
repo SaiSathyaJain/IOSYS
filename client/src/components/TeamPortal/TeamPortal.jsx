@@ -179,8 +179,9 @@ function TeamPortal() {
         setSelectedInwardEntry(prev => (prev && prev.id === updated.id ? updated : prev));
     };
 
-    // Marking received asks for the date written on each document. The received
-    // date is always today; the server sets it.
+    // Marking received records the date written on each document. It starts as
+    // today, so the lead only changes it for a document carrying an older date.
+    // The received date is always today; the server sets it.
     const openReceiptForm = (entries) => {
         if (!isLeadSignedIn) { setShowLeadSignIn(true); return; }
         if (!entries.length) return;
@@ -188,7 +189,8 @@ function TeamPortal() {
             showToast(`You can mark up to ${BULK_RECEIPT_LIMIT} entries at a time. Please select fewer.`, 'warning');
             return;
         }
-        setReceiptForm({ entries, dates: {}, applyAll: '', errors: {} });
+        const today = istDay(new Date().toISOString());
+        setReceiptForm({ entries, dates: Object.fromEntries(entries.map(e => [e.id, today])), applyAll: '', errors: {} });
     };
 
     const toggleReceiptSelection = (id) => setReceiptSelection(prev => {
@@ -1705,8 +1707,8 @@ function TeamPortal() {
                 const today = istDay(new Date().toISOString());
                 const busy = receiptBusyId !== null;
                 const single = entries.length === 1;
-                const filled = entries.filter(e => dates[e.id]).length;
-                const ready = filled === entries.length;
+                const ready = entries.every(e => dates[e.id]);
+                const older = entries.filter(e => dates[e.id] && dates[e.id] < today).length;
                 const close = () => { if (!busy) setReceiptForm(null); };
                 const setDate = (id, value) => setReceiptForm(f => ({ ...f, dates: { ...f.dates, [id]: value } }));
                 const applyToAll = () => setReceiptForm(f => ({ ...f, dates: Object.fromEntries(f.entries.map(e => [e.id, f.applyAll])) }));
@@ -1726,25 +1728,32 @@ function TeamPortal() {
                                     </div>
                                     {!single && (
                                         <div className="form-group">
-                                            <label className="form-label" htmlFor="receipt-apply-all">Same document date for all (optional)</label>
+                                            <label className="form-label" htmlFor="receipt-apply-all">Same older date for all (optional)</label>
                                             <div className="tp-receipt-apply">
                                                 <input id="receipt-apply-all" type="date" className="form-input" max={today} value={applyAll}
                                                     onChange={e => setReceiptForm(f => ({ ...f, applyAll: e.target.value }))}/>
                                                 <button type="button" className="btn btn-secondary" disabled={!applyAll || busy} onClick={applyToAll}>Apply to all</button>
                                             </div>
-                                            <p className="tp-receipt-hint">Or enter each document's own date below. You can change any of them after applying.</p>
                                         </div>
                                     )}
-                                    <label className="form-label">{single ? 'Date mentioned on the document *' : `Date mentioned on each document * (${filled} of ${entries.length} entered)`}</label>
+                                    <label className="form-label">
+                                        {single ? 'Date mentioned on the document' : 'Date mentioned on each document'}
+                                        {!single && older > 0 && ` (${older} with an older date)`}
+                                    </label>
+                                    <p className="tp-receipt-hint">
+                                        {single
+                                            ? "Set to today. Change it only if the document carries an older date."
+                                            : "Each is set to today. Change only the ones whose document carries an older date."}
+                                    </p>
                                     <div className={`tp-receipt-rows${single ? ' single' : ''}`}>
-                                        {entries.map((e, i) => (
+                                        {entries.map(e => (
                                             <div key={e.id} className={`tp-receipt-row${errors[e.id] ? ' has-error' : ''}`}>
                                                 <div className="tp-receipt-row-info">
                                                     <strong>{e.inwardNo}</strong>
                                                     {e.subject && <span title={e.subject}>{e.subject}</span>}
                                                     {errors[e.id] && <em>{errors[e.id]}</em>}
                                                 </div>
-                                                <input type="date" className="form-input" required max={today} autoFocus={i === 0}
+                                                <input type="date" className="form-input" required max={today}
                                                     aria-label={`Date on the document for ${e.inwardNo}`}
                                                     value={dates[e.id] || ''} onChange={ev => setDate(e.id, ev.target.value)}/>
                                             </div>
