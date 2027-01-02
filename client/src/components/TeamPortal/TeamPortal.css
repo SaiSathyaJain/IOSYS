@@ -1066,3 +1066,10 @@
 .tp-receipt-row.has-error { border-color: rgba(220,38,38,0.45); background: rgba(220,38,38,0.05); }
 .tp-app.dark .tp-receipt-row { border-color: rgba(255,255,255,0.1); }
 .tp-app.dark .tp-receipt-row-info em { color: #f87171; }
+
+/* Dashboard stat cards act as shortcuts to the matching list */
+.tp-stat-card.clickable { cursor: pointer; transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease; border: 1px solid transparent; }
+.tp-stat-card.clickable:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(0,0,0,0.08); border-color: rgba(59,130,246,0.35); }
+.tp-stat-card.clickable:focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }
+.tp-app.dark .tp-stat-card.clickable:hover { box-shadow: 0 6px 16px rgba(0,0,0,0.4); border-color: rgba(88,166,255,0.45); }
+.tp-stat-sub.clickable { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }

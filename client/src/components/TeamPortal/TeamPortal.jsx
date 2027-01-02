@@ -110,6 +110,8 @@ function TeamPortal() {
     const [completedTotal, setCompletedTotal] = useState(0);
     const [completedTotalPages, setCompletedTotalPages] = useState(1);
     const [completedPage, setCompletedPage] = useState(1);
+    // 'completed' lists finished entries; 'all' lists every entry assigned to the team.
+    const [completedScope, setCompletedScope] = useState('completed');
     const [debouncedCompletedSearch, setDebouncedCompletedSearch] = useState('');
     const COMPLETED_PAGE_SIZE = 10;
     const [nextOutwardNo, setNextOutwardNo] = useState('');
@@ -331,8 +333,8 @@ function TeamPortal() {
         const t = setTimeout(() => setDebouncedCompletedSearch(completedSearch), 300);
         return () => clearTimeout(t);
     }, [completedSearch]);
-    useEffect(() => { setCompletedPage(1); }, [selectedTeam, debouncedCompletedSearch, filterDate]);
-    useEffect(() => { loadCompletedInward(); }, [selectedTeam, debouncedCompletedSearch, completedPage, filterDate]);
+    useEffect(() => { setCompletedPage(1); }, [selectedTeam, debouncedCompletedSearch, filterDate, completedScope]);
+    useEffect(() => { loadCompletedInward(); }, [selectedTeam, debouncedCompletedSearch, completedPage, filterDate, completedScope]);
     useEffect(() => { setShowLimit(5); }, [filterDate]);
     const [pushEnabled, setPushEnabled] = useState(false);
     useEffect(() => {
@@ -373,7 +375,7 @@ function TeamPortal() {
         try {
             const res = await inwardAPI.getAll({
                 team: selectedTeam || undefined,
-                status: 'Completed',
+                status: completedScope === 'all' ? undefined : 'Completed',
                 search: debouncedCompletedSearch || undefined,
                 date: filterDate || undefined,
                 page: completedPage,
@@ -801,6 +803,21 @@ function TeamPortal() {
         ? pendingInward.find(e => String(e.id) === String(formData.linkedInwardId))
         : null;
 
+    // Dashboard stat cards open the matching list.
+    const openStatCard = (card) => {
+        if (card === 'pending' || card === 'overdue') {
+            setPendingFilter(card === 'overdue' ? 'overdue' : 'all');
+            setShowLimit(5);
+            setActivePage('pending');
+        } else if (card === 'all' || card === 'completed') {
+            setCompletedScope(card);
+            setActivePage('completed');
+        } else if (card === 'outward') {
+            setViewTeam(selectedTeam);
+            setActivePage('history');
+        }
+    };
+
     const navItems = [
         { id: 'dashboard', label: 'DASHBOARD', icon: <LayoutDashboard size={15} /> },
         { id: 'pending',   label: 'PENDING',   icon: <Clock size={15} /> },
@@ -831,7 +848,7 @@ function TeamPortal() {
                         <button
                             key={item.id}
                             className={`tp-nav-item${activePage === item.id ? ' active' : ''}`}
-                            onClick={() => setActivePage(item.id)}
+                            onClick={() => { if (item.id === 'completed') setCompletedScope('completed'); setActivePage(item.id); }}
                         >
                             {item.icon}
                             <span>{item.label}</span>
@@ -913,10 +930,16 @@ function TeamPortal() {
                         <div className="tp-card-header">
                             <div className="tp-card-title-row">
                                 <CheckCircle2 size={16} className="tp-icon-muted"/>
-                                <h3>Completed Assignments</h3>
+                                <h3>{completedScope === 'all' ? 'All Assigned Entries' : 'Completed Assignments'}</h3>
                                 <span className="tp-count-pill">{completedTotal}</span>
                             </div>
                             <div className="tp-history-controls">
+                                <div className="tp-team-tabs">
+                                    {[['completed', 'Completed'], ['all', 'All assigned']].map(([id, label]) => (
+                                        <button key={id} className={`tp-team-tab${completedScope === id ? ' active' : ''}`}
+                                            onClick={() => setCompletedScope(id)}>{label}</button>
+                                    ))}
+                                </div>
                                 {renderDateFilter()}
                                 <div className="tp-search-wrap">
                                     <Search size={13}/>
@@ -928,7 +951,7 @@ function TeamPortal() {
                         {loading ? (
                             <div className="tp-center-state"><Loader2 size={24} className="spin"/></div>
                         ) : completedInward.length === 0 ? (
-                            <div className="tp-center-state"><CheckCircle2 size={32} style={{opacity:0.3}}/><p>{emptyInwardText(completedSearch, 'No completed assignments yet.')}</p></div>
+                            <div className="tp-center-state"><CheckCircle2 size={32} style={{opacity:0.3}}/><p>{emptyInwardText(completedSearch, completedScope === 'all' ? 'No entries assigned yet.' : 'No completed assignments yet.')}</p></div>
                         ) : (
                             <>
                                 <motion.div className="tp-assign-list" variants={{ animate: { transition: { staggerChildren: 0.05 } } }} initial="initial" animate="animate">
@@ -940,7 +963,9 @@ function TeamPortal() {
                                                     <span className="tp-team-chip">{entry.assignedTeam}</span>
                                                     {renderReceiptChip(entry)}
                                                 </div>
-                                                <span className="tp-status-chip" style={{background:'#d1fae5',color:'#065f46'}}>COMPLETED</span>
+                                                {entry.assignmentStatus === 'Completed'
+                                                    ? <span className="tp-status-chip" style={{background:'#d1fae5',color:'#065f46'}}>COMPLETED</span>
+                                                    : <span className="tp-status-chip">{(entry.assignmentStatus || 'Pending').toUpperCase()}</span>}
                                             </div>
                                             <h4 className="tp-ac-subject">{entry.subject}</h4>
                                             <p className="tp-ac-from">From: <strong>{entry.particularsFromWhom}</strong></p>
@@ -1154,27 +1179,31 @@ function TeamPortal() {
                 <motion.div key="dashboard" style={{ width: '100%' }} initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} transition={{ duration: 0.18, ease: 'easeOut' }}>
                     {/* Stats */}
                     <div className="tp-stats-row">
-                        <div className="tp-stat-card">
+                        <div className="tp-stat-card clickable" role="button" tabIndex={0} title="Show every entry assigned to the team"
+                            onClick={() => openStatCard('all')} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openStatCard('all'); } }}>
                             <div className="tp-stat-lbl">TOTAL ASSIGNED</div>
                             <div className="tp-stat-val">{teamStats?.totalAssigned || 0}</div>
                             <div className="tp-stat-sub">All time total</div>
                             <div className="tp-stat-bar"><div className="tp-bar-fill blue" style={{width:'70%'}}/></div>
                         </div>
-                        <div className="tp-stat-card">
+                        <div className="tp-stat-card clickable" role="button" tabIndex={0} title="Show pending entries"
+                            onClick={() => openStatCard('pending')} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openStatCard('pending'); } }}>
                             <div className="tp-stat-lbl">PENDING</div>
                             <div className="tp-stat-val orange">{teamStats?.pending || 0}</div>
                             {overdueCount > 0
-                                ? <div className="tp-stat-sub warn"><AlertTriangle size={11}/> {overdueCount} overdue</div>
+                                ? <div className="tp-stat-sub warn clickable" title="Show overdue entries" onClick={e => { e.stopPropagation(); openStatCard('overdue'); }}><AlertTriangle size={11}/> {overdueCount} overdue</div>
                                 : <div className="tp-stat-sub">Active tasks</div>}
                             <div className="tp-stat-bar"><div className="tp-bar-fill orange" style={{width: teamStats?.totalAssigned ? `${(teamStats.pending/teamStats.totalAssigned)*100}%` : '0%'}}/></div>
                         </div>
-                        <div className="tp-stat-card">
+                        <div className="tp-stat-card clickable" role="button" tabIndex={0} title="Show completed entries"
+                            onClick={() => openStatCard('completed')} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openStatCard('completed'); } }}>
                             <div className="tp-stat-lbl">COMPLETED</div>
                             <div className="tp-stat-val green">{teamStats?.completed || 0}</div>
                             <div className="tp-stat-sub green">{completionRate}% completion rate</div>
                             <div className="tp-stat-bar"><div className="tp-bar-fill green" style={{width:`${completionRate}%`}}/></div>
                         </div>
-                        <div className="tp-stat-card">
+                        <div className="tp-stat-card clickable" role="button" tabIndex={0} title="Show outward entries sent"
+                            onClick={() => openStatCard('outward')} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openStatCard('outward'); } }}>
                             <div className="tp-stat-lbl">OUTWARD SENT</div>
                             <div className="tp-stat-val purple">{teamStats?.totalOutward || 0}</div>
                             <div className="tp-stat-sub">This session activity</div>
