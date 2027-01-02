@@ -147,7 +147,45 @@ CREATE TABLE IF NOT EXISTS notifications (
     created_at      TEXT DEFAULT CURRENT_TIMESTAMP
 );
 
+-- IOSYS 2.0 teams. Seed data (the team list, current leads) and the backfill of
+-- existing entries are in migrations/iosys2_teams.sql — run it after this file.
+CREATE TABLE IF NOT EXISTS teams (
+    code        TEXT PRIMARY KEY,
+    name        TEXT NOT NULL,
+    parent_code TEXT,
+    assignable  INTEGER NOT NULL DEFAULT 1,
+    active      INTEGER NOT NULL DEFAULT 1,
+    sort_order  INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS team_leads (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    team_code  TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    email      TEXT NOT NULL,
+    active     INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (team_code, email)
+);
+
+-- One row per (entry, team): that team's own status and printout receipt.
+CREATE TABLE IF NOT EXISTS inward_teams (
+    inward_id     INTEGER NOT NULL,
+    team_code     TEXT NOT NULL,
+    status        TEXT NOT NULL DEFAULT 'Pending',
+    assigned_at   TEXT,
+    completed_at  TEXT,
+    receipt_at    TEXT,
+    receipt_by    TEXT,
+    receipt_name  TEXT,
+    received_on   TEXT,
+    document_date TEXT,
+    PRIMARY KEY (inward_id, team_code)
+);
+
 -- Indexes for performance
+CREATE INDEX IF NOT EXISTS idx_inward_teams_team ON inward_teams(team_code, status);
 CREATE INDEX IF NOT EXISTS idx_inward_status ON inward(assignment_status);
 CREATE INDEX IF NOT EXISTS idx_inward_assigned_team ON inward(assigned_team);
 CREATE INDEX IF NOT EXISTS idx_outward_created_by_team ON outward(created_by_team);

@@ -5,7 +5,6 @@
  */
 
 import { notify, adminEmail } from './inAppNotify.js';
-import { normalizeTeam } from '../utils/teams.js';
 import { GROQ_DEFAULT_MODEL, OPENROUTER_DEFAULT_MODEL } from '../utils/aiModels.js';
 import { extractJsonObject } from '../utils/aiJson.js';
 
@@ -91,7 +90,6 @@ Body preview: ${bodyText.slice(0, 500)}
 
 Fields to extract:
 - "particularsFromWhom": sender name or organization (string)
-- "assignedTeam": which team should handle it — "UPAS" (undergraduate, postgraduate and professional matters), "DPAS" (doctoral research), or "" if unclear (string)
 - "dueDate": YYYY-MM-DD — 7 days from ${today} if urgent/exam-related, 14 days if normal, "" if not applicable (string)
 - "remarks": one short sentence about the key action needed, or "" (string)
 
@@ -229,7 +227,7 @@ export async function pollInbox(env) {
                 receivedAt,
                 aiFields.particularsFromWhom || fromName || fromEmail,
                 'Email',
-                normalizeTeam(aiFields.assignedTeam) || '',
+                '', // ai_team: the admin always picks the team (IOSYS 2.0)
                 aiFields.dueDate       || '',
                 aiFields.remarks       || ''
             ).run();

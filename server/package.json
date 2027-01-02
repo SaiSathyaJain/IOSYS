@@ -6,6 +6,7 @@
     "type": "module",
     "scripts": {
         "dev": "npx wrangler dev",
+        "dev:v2": "npx wrangler dev --persist-to .wrangler/v2-state",
         "deploy": "npx wrangler deploy"
     },
     "dependencies": {

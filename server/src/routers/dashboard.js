@@ -1,5 +1,18 @@
 import { Hono } from 'hono';
-import { TEAM_MATCH_SQL, TEAMS } from '../utils/teams.js';
+import { loadTeams } from '../utils/teams.js';
+
+// Per-team counts come from inward_teams, where each team on a shared entry has
+// its own status.
+const teamCounts = async (db, team) => {
+    const row = await db.prepare(`
+        SELECT COUNT(*) AS total,
+               COALESCE(SUM(status = 'Pending'), 0) AS pending,
+               COALESCE(SUM(status = 'In Progress'), 0) AS in_progress,
+               COALESCE(SUM(status = 'Completed'), 0) AS completed
+        FROM inward_teams WHERE team_code = ?
+    `).bind(team).first();
+    return row || { total: 0, pending: 0, in_progress: 0, completed: 0 };
+};
 
 export const dashboardRouter = new Hono();
 
@@ -40,12 +53,11 @@ dashboardRouter.get('/team/:team', async (c) => {
         const db = c.env.DB;
         const team = c.req.param('team');
 
-        const [pending, inProgress, completed, totalOutward] = await Promise.all([
-            getCount(db, 'inward', [TEAM_MATCH_SQL, "assignment_status = 'Pending'"], [team]),
-            getCount(db, 'inward', [TEAM_MATCH_SQL, "assignment_status = 'In Progress'"], [team]),
-            getCount(db, 'inward', [TEAM_MATCH_SQL, "assignment_status = 'Completed'"], [team]),
+        const [counts, totalOutward] = await Promise.all([
+            teamCounts(db, team),
             getCount(db, 'outward', ['created_by_team = ?'], [team])
         ]);
+        const { pending, in_progress: inProgress, completed } = counts;
 
         return c.json({
             success: true,
@@ -68,13 +80,9 @@ dashboardRouter.get('/teams', async (c) => {
     try {
         const db = c.env.DB;
 
-        const teamStats = await Promise.all(TEAMS.map(async (team) => {
-            const [total, pending, completed] = await Promise.all([
-                getCount(db, 'inward', [TEAM_MATCH_SQL], [team]),
-                getCount(db, 'inward', [TEAM_MATCH_SQL, "assignment_status = 'Pending'"], [team]),
-                getCount(db, 'inward', [TEAM_MATCH_SQL, "assignment_status = 'Completed'"], [team])
-            ]);
-
+        const teams = (await loadTeams(db)).filter(t => t.active);
+        const teamStats = await Promise.all(teams.map(async ({ code: team }) => {
+            const { total, pending, completed } = await teamCounts(db, team);
             return { team, total, pending, completed };
         }));
 

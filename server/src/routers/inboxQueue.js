@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { nextInwardNo, nextSequenceNo } from '../utils/inwardNumber.js';
-import { isAssignableTeam, TEAM_REQUIRED_MESSAGE } from '../utils/teams.js';
+import { resolveAssignment, teamLabel } from '../utils/teams.js';
+import { setTeamsStmts, legacySyncStmt } from '../utils/inwardTeams.js';
 
 export const inboxQueueRouter = new Hono();
 
@@ -62,9 +63,11 @@ inboxQueueRouter.put('/:id/accept', async (c) => {
     ).bind(id).first();
     if (!item) return c.json({ success: false, message: 'Queue item not found' }, 404);
 
-    // Every entry must go to a team — unassigned entries never reach any portal.
-    if (!isAssignableTeam(body.assignedTeam)) {
-        return c.json({ success: false, code: 'TEAM_REQUIRED', message: TEAM_REQUIRED_MESSAGE }, 400);
+    // Every entry must go to at least one team — unassigned entries never reach any portal.
+    // Teams come as `teams: [...]` or the legacy `assignedTeam` string.
+    const assignment = await resolveAssignment(c.env.DB, body);
+    if (assignment.error) {
+        return c.json({ success: false, code: 'TEAM_REQUIRED', message: assignment.error }, 400);
     }
 
     // Generate inward_no (INW/DD/MM/YYYY-NNNN) with the same generator as the
@@ -72,17 +75,15 @@ inboxQueueRouter.put('/:id/accept', async (c) => {
     const inwardNo = await nextInwardNo(c.env.DB, body.signReceiptDateTime || item.received_at);
     const sequenceNo = await nextSequenceNo(c.env.DB);
 
-    const hasTeam         = !!(body.assignedTeam);
-    const assignedStatus  = hasTeam ? 'Pending' : 'Unassigned';
-    const assignmentDate  = hasTeam ? new Date().toISOString() : null;
+    const assignmentDate = new Date().toISOString();
 
     const result = await c.env.DB.prepare(`
         INSERT INTO inward
             (sequence_no, inward_no, means, particulars_from_whom, subject,
-             sign_receipt_datetime, assigned_team, assigned_to_email,
+             sign_receipt_datetime,
              assignment_instructions, assignment_date, assignment_status,
              due_date, remarks)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?, ?)
     `).bind(
         sequenceNo,
         inwardNo,
@@ -90,21 +91,25 @@ inboxQueueRouter.put('/:id/accept', async (c) => {
         body.particularsFromWhom || item.ai_from || item.from_name || item.from_email,
         body.subject             || item.subject,
         body.signReceiptDateTime || item.received_at,
-        body.assignedTeam        || '',
-        body.assignedToEmail     || '',
         body.assignmentInstructions || '',
         assignmentDate,
-        assignedStatus,
         body.dueDate             || item.ai_due_date || '',
         body.remarks             || item.ai_remarks  || ''
     ).run();
 
     const inwardId = result.meta.last_row_id;
 
-    // Mark queue item accepted + link to created entry
-    await c.env.DB.prepare(
-        'UPDATE inbox_queue SET status = ?, inward_id = ? WHERE id = ?'
-    ).bind('accepted', inwardId, id).run();
+    // Team rows + summary columns, then mark the queue item accepted and linked
+    await c.env.DB.batch([
+        ...setTeamsStmts(c.env.DB, inwardId, assignment.teams, assignmentDate),
+        legacySyncStmt(c.env.DB, inwardId),
+        c.env.DB.prepare(
+            'INSERT INTO audit_log (action, actor, description, inward_no) VALUES (?, ?, ?, ?)'
+        ).bind('ENTRY_CREATED', 'Admin', `Admin accepted an inbox email as ${inwardNo} for ${teamLabel(assignment.teams)}`, inwardNo),
+        c.env.DB.prepare(
+            'UPDATE inbox_queue SET status = ?, inward_id = ? WHERE id = ?'
+        ).bind('accepted', inwardId, id),
+    ]);
 
     return c.json({ success: true, inwardId, inwardNo });
 });

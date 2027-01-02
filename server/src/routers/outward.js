@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { toCamelCase } from '../utils/caseConverter.js';
 import { isValidDay, istDaySql } from '../utils/dateRange.js';
+import { entryTeamCodes, legacySyncStmt } from '../utils/inwardTeams.js';
 
 export const outwardRouter = new Hono();
 
@@ -162,20 +163,28 @@ outwardRouter.post('/', async (c) => {
         const insertedEntry = toCamelCase(result);
         const id = insertedEntry.id;
 
-        // Update linked inward entry if exists
+        // Sending an outward against an inward entry completes it for the sending
+        // team (or for every team on it, if the sender isn't one of them).
         if (linkedInwardId) {
             const completionDate = new Date().toISOString();
-            const updatedAt = new Date().toISOString();
-            c.executionCtx.waitUntil(
-                c.env.DB.prepare(`
-                    UPDATE inward SET 
-                        assignment_status = 'Completed',
-                        completion_date = ?,
-                        updated_at = ?
-                    WHERE id = ?
-                `).bind(completionDate, updatedAt, linkedInwardId).run()
-                    .catch(err => console.error('Failed to update linked inward:', err))
-            );
+            c.executionCtx.waitUntil((async () => {
+                const teams = await entryTeamCodes(c.env.DB, linkedInwardId);
+                if (!teams.length) {
+                    // Unassigned entry: no team rows, so complete the entry itself.
+                    await c.env.DB.prepare(
+                        "UPDATE inward SET assignment_status = 'Completed', completion_date = ?, updated_at = ? WHERE id = ?"
+                    ).bind(completionDate, completionDate, linkedInwardId).run();
+                    return;
+                }
+                const onEntry = teams.includes(createdByTeam);
+                await c.env.DB.batch([
+                    c.env.DB.prepare(`
+                        UPDATE inward_teams SET status = 'Completed', completed_at = ?
+                        WHERE inward_id = ?${onEntry ? ' AND team_code = ?' : ''}
+                    `).bind(completionDate, linkedInwardId, ...(onEntry ? [createdByTeam] : [])),
+                    legacySyncStmt(c.env.DB, linkedInwardId),
+                ]);
+            })().catch(err => console.error('Failed to update linked inward:', err)));
         }
 
         // Audit log

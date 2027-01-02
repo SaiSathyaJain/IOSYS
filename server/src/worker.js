@@ -9,6 +9,7 @@ import { pushRouter } from './routers/push.js';
 import { aiRouter } from './routers/ai.js';
 import { inboxQueueRouter } from './routers/inboxQueue.js';
 import { notificationsRouter } from './routers/notifications.js';
+import { teamsRouter } from './routers/teams.js';
 import { sendWeeklyReport } from './services/weeklyReport.js';
 import { pollInbox } from './services/inboxPoller.js';
 import { backupToSheets } from './services/backupToSheets.js';
@@ -59,6 +60,7 @@ app.route('/api/push', pushRouter);
 app.route('/api/ai', aiRouter);
 app.route('/api/inbox-queue', inboxQueueRouter);
 app.route('/api/notifications', notificationsRouter);
+app.route('/api/teams', teamsRouter);
 
 // One-time migration endpoint — run once, then ignore
 app.get('/api/run-migration', async (c) => {

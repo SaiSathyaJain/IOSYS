@@ -1,5 +1,4 @@
 import { Hono } from 'hono';
-import { normalizeTeam } from '../utils/teams.js';
 import {
     OPENROUTER_TEXT_MODELS, OPENROUTER_VISION_MODELS, OPENROUTER_DEFAULT_MODEL,
     ALLOWED_CHAT_MODELS, GROQ_MODELS,
@@ -139,7 +138,6 @@ Fields to extract:
 - "particularsFromWhom": sender name or organization (string)
 - "subject": concise subject line, max 120 chars (string)
 - "means": delivery mode — one of "Post" | "Email" | "Hand Delivery" | "Courier" | "" (string)
-- "assignedTeam": which team should handle it — "UPAS" (undergraduate, postgraduate and professional), "DPAS" (doctoral), or "" if unclear (string)
 - "dueDate": suggested deadline as YYYY-MM-DD — use 7 days from ${today} if urgent, 14 days if normal, "" if not applicable (string)
 - "remarks": one short sentence capturing the key ask or action needed, or "" (string)
 
@@ -158,7 +156,8 @@ Return ONLY the JSON object:`;
             return c.json({ success: false, message: 'AI service unavailable. Please try again later.' }, 500);
         }
 
-        fields.assignedTeam = normalizeTeam(fields.assignedTeam);
+        // The admin always picks the team (IOSYS 2.0), so the AI never suggests one.
+        delete fields.assignedTeam;
 
         return c.json({ success: true, fields });
     } catch (error) {
@@ -193,12 +192,10 @@ From: ${from}
 Subject: ${subject}
 Remarks: ${remarks || ''}
 
-Teams:
-UPAS = undergraduate, postgraduate and professional (exams, hall tickets, bonafide, attendance, fee, admission, certificates; M.Tech, MBA, M.Sc, PGDM and professional courses)
-DPAS = doctoral (research scholars, thesis, synopsis, fellowship, research grants)
+Suggest what the team should do and by when. (The admin chooses the team.)
 
 Respond with ONLY this JSON (no explanation, no markdown, no extra text):
-{"assignedTeam":"UPAS","assignmentInstructions":"Action for team.","dueDate":"${new Date(Date.now()+14*86400000).toISOString().split('T')[0]}","reasoning":"reason"}`;
+{"assignmentInstructions":"Action for team.","dueDate":"${new Date(Date.now()+14*86400000).toISOString().split('T')[0]}","reasoning":"reason"}`;
 
         // Try Groq first (if key available), then fall back to OpenRouter models
         let raw = '';
@@ -286,23 +283,18 @@ Respond with ONLY this JSON (no explanation, no markdown, no extra text):
             suggestion = JSON.parse(jsonStr);
         } catch {
             console.error('Agent JSON parse failed. Raw:', raw);
-            // Build a fallback suggestion from the text using keyword matching
-            const teamMatch = raw.match(/\b(UPAS\/PPAS|UPAS|PPAS|DPAS|upas\/ppas|upas|ppas|dpas)\b/);
-            if (teamMatch) {
-                const today = new Date();
-                today.setDate(today.getDate() + 14);
-                suggestion = {
-                    assignedTeam: teamMatch[1],
-                    assignmentInstructions: 'Please review and process this entry.',
-                    dueDate: today.toISOString().split('T')[0],
-                    reasoning: 'Extracted from AI response text.',
-                };
-            } else {
-                return c.json({ success: false, message: 'AI could not determine the team. Try again.' }, 500);
-            }
+            // Fall back to a generic suggestion with a two-week due date
+            const due = new Date();
+            due.setDate(due.getDate() + 14);
+            suggestion = {
+                assignmentInstructions: 'Please review and process this entry.',
+                dueDate: due.toISOString().split('T')[0],
+                reasoning: 'The AI response could not be read.',
+            };
         }
 
-        suggestion.assignedTeam = normalizeTeam(suggestion.assignedTeam);
+        // The admin always picks the team (IOSYS 2.0).
+        suggestion.assignedTeam = '';
 
         return c.json({ success: true, suggestion });
     } catch (error) {
