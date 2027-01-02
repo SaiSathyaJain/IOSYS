@@ -818,6 +818,48 @@ function TeamPortal() {
         }
     };
 
+    // The stat cards sit above every list page and switch between the lists;
+    // the card for the list on screen is highlighted.
+    const activeStatCard = activePage === 'pending' ? 'pending'
+        : activePage === 'completed' ? (completedScope === 'all' ? 'all' : 'completed')
+        : activePage === 'history' ? 'outward'
+        : null;
+
+    const renderStatCards = () => (
+        <div className="tp-stats-row">
+            <div className={`tp-stat-card clickable${activeStatCard === 'all' ? ' active' : ''}`} role="button" tabIndex={0} aria-pressed={activeStatCard === 'all'} title="Show every entry assigned to the team"
+                onClick={() => openStatCard('all')} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openStatCard('all'); } }}>
+                <div className="tp-stat-lbl">TOTAL ASSIGNED</div>
+                <div className="tp-stat-val">{teamStats?.totalAssigned || 0}</div>
+                <div className="tp-stat-sub">All time total</div>
+                <div className="tp-stat-bar"><div className="tp-bar-fill blue" style={{width:'70%'}}/></div>
+            </div>
+            <div className={`tp-stat-card clickable${activeStatCard === 'pending' ? ' active' : ''}`} role="button" tabIndex={0} aria-pressed={activeStatCard === 'pending'} title="Show pending entries"
+                onClick={() => openStatCard('pending')} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openStatCard('pending'); } }}>
+                <div className="tp-stat-lbl">PENDING</div>
+                <div className="tp-stat-val orange">{teamStats?.pending || 0}</div>
+                {overdueCount > 0
+                    ? <div className="tp-stat-sub warn clickable" title="Show overdue entries" onClick={e => { e.stopPropagation(); openStatCard('overdue'); }}><AlertTriangle size={11}/> {overdueCount} overdue</div>
+                    : <div className="tp-stat-sub">Active tasks</div>}
+                <div className="tp-stat-bar"><div className="tp-bar-fill orange" style={{width: teamStats?.totalAssigned ? `${(teamStats.pending/teamStats.totalAssigned)*100}%` : '0%'}}/></div>
+            </div>
+            <div className={`tp-stat-card clickable${activeStatCard === 'completed' ? ' active' : ''}`} role="button" tabIndex={0} aria-pressed={activeStatCard === 'completed'} title="Show completed entries"
+                onClick={() => openStatCard('completed')} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openStatCard('completed'); } }}>
+                <div className="tp-stat-lbl">COMPLETED</div>
+                <div className="tp-stat-val green">{teamStats?.completed || 0}</div>
+                <div className="tp-stat-sub green">{completionRate}% completion rate</div>
+                <div className="tp-stat-bar"><div className="tp-bar-fill green" style={{width:`${completionRate}%`}}/></div>
+            </div>
+            <div className={`tp-stat-card clickable${activeStatCard === 'outward' ? ' active' : ''}`} role="button" tabIndex={0} aria-pressed={activeStatCard === 'outward'} title="Show outward entries sent"
+                onClick={() => openStatCard('outward')} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openStatCard('outward'); } }}>
+                <div className="tp-stat-lbl">OUTWARD SENT</div>
+                <div className="tp-stat-val purple">{teamStats?.totalOutward || 0}</div>
+                <div className="tp-stat-sub">This session activity</div>
+                <div className="tp-stat-bar"><div className="tp-bar-fill purple" style={{width:'30%'}}/></div>
+            </div>
+        </div>
+    );
+
     const navItems = [
         { id: 'dashboard', label: 'DASHBOARD', icon: <LayoutDashboard size={15} /> },
         { id: 'pending',   label: 'PENDING',   icon: <Clock size={15} /> },
@@ -907,6 +949,7 @@ function TeamPortal() {
                 </div>
 
                 <div className="tp-content">
+                {activePage !== 'profile' && renderStatCards()}
                 <AnimatePresence mode="wait">
 
                 {/* ── PROFILE page ── */}
@@ -1180,40 +1223,6 @@ function TeamPortal() {
                 {/* ── DASHBOARD page ── */}
                 {activePage === 'dashboard' && (
                 <motion.div key="dashboard" style={{ width: '100%' }} initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} transition={{ duration: 0.18, ease: 'easeOut' }}>
-                    {/* Stats */}
-                    <div className="tp-stats-row">
-                        <div className="tp-stat-card clickable" role="button" tabIndex={0} title="Show every entry assigned to the team"
-                            onClick={() => openStatCard('all')} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openStatCard('all'); } }}>
-                            <div className="tp-stat-lbl">TOTAL ASSIGNED</div>
-                            <div className="tp-stat-val">{teamStats?.totalAssigned || 0}</div>
-                            <div className="tp-stat-sub">All time total</div>
-                            <div className="tp-stat-bar"><div className="tp-bar-fill blue" style={{width:'70%'}}/></div>
-                        </div>
-                        <div className="tp-stat-card clickable" role="button" tabIndex={0} title="Show pending entries"
-                            onClick={() => openStatCard('pending')} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openStatCard('pending'); } }}>
-                            <div className="tp-stat-lbl">PENDING</div>
-                            <div className="tp-stat-val orange">{teamStats?.pending || 0}</div>
-                            {overdueCount > 0
-                                ? <div className="tp-stat-sub warn clickable" title="Show overdue entries" onClick={e => { e.stopPropagation(); openStatCard('overdue'); }}><AlertTriangle size={11}/> {overdueCount} overdue</div>
-                                : <div className="tp-stat-sub">Active tasks</div>}
-                            <div className="tp-stat-bar"><div className="tp-bar-fill orange" style={{width: teamStats?.totalAssigned ? `${(teamStats.pending/teamStats.totalAssigned)*100}%` : '0%'}}/></div>
-                        </div>
-                        <div className="tp-stat-card clickable" role="button" tabIndex={0} title="Show completed entries"
-                            onClick={() => openStatCard('completed')} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openStatCard('completed'); } }}>
-                            <div className="tp-stat-lbl">COMPLETED</div>
-                            <div className="tp-stat-val green">{teamStats?.completed || 0}</div>
-                            <div className="tp-stat-sub green">{completionRate}% completion rate</div>
-                            <div className="tp-stat-bar"><div className="tp-bar-fill green" style={{width:`${completionRate}%`}}/></div>
-                        </div>
-                        <div className="tp-stat-card clickable" role="button" tabIndex={0} title="Show outward entries sent"
-                            onClick={() => openStatCard('outward')} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openStatCard('outward'); } }}>
-                            <div className="tp-stat-lbl">OUTWARD SENT</div>
-                            <div className="tp-stat-val purple">{teamStats?.totalOutward || 0}</div>
-                            <div className="tp-stat-sub">This session activity</div>
-                            <div className="tp-stat-bar"><div className="tp-bar-fill purple" style={{width:'30%'}}/></div>
-                        </div>
-                    </div>
-
                     {/* Pending Assignments */}
                     <div className="tp-card">
                             <div className="tp-card-header">
