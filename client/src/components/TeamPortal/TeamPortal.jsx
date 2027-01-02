@@ -865,7 +865,10 @@ function TeamPortal() {
                 {/* Header */}
                 <div className="tp-main-header">
                     <div className="tp-main-header-left">
-                        <button className="tp-back-btn" onClick={() => navigate('/team')} title="Back to team selection">
+                        {/* From a list page, back returns to the dashboard; from the dashboard, to team selection. */}
+                        <button className="tp-back-btn"
+                            onClick={() => activePage === 'dashboard' ? navigate('/team') : setActivePage('dashboard')}
+                            title={activePage === 'dashboard' ? 'Back to team selection' : 'Back to dashboard'}>
                             <ArrowLeft size={15} />
                         </button>
                         <h1 className="tp-main-title">{navItems.find(n => n.id === activePage)?.label.charAt(0) + navItems.find(n => n.id === activePage)?.label.slice(1).toLowerCase() || 'Dashboard'}</h1>
